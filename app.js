@@ -1,4 +1,6 @@
-/* The System gym tracker — UI. Depends on core.js (window.Core). */
+/* The System gym tracker — UI. Depends on core.js (window.Core).
+ * Everything is built around one goal plan: today's mission, fuel, weigh-in, weekly adjustments.
+ */
 (function () {
   'use strict';
   const C = window.Core;
@@ -9,17 +11,19 @@
   const sheetEl = $('#sheet');
   const modalEl = $('#modal');
   const TAB_KEY = 'system.gym.tab';
-  const TABS = ['home', 'log', 'quests', 'stats', 'history'];
+  const SHOP_KEY = 'system.gym.shop.v1';
+  const TABS = ['home', 'plan', 'food', 'log', 'quests', 'stats', 'history'];
   const ATTR_INFO = {
     STR: 'Best estimated 1RMs', END: 'Volume & training days', AGI: 'Cardio minutes',
     VIT: 'Training days', INT: 'Records broken', SEN: 'Daily quests'
   };
+  const DAY_ABBR = { ua: 'UA', la: 'LA', walk: 'Walk', ub: 'UB', lb: 'LB', x: 'Opt', rest: 'Rest' };
 
   let state = loadState();
   let draft = loadDraft();
   let tab = TABS.includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'home';
   let a = null; // current analysis
-  const ui = { open: {}, confirmDel: null, skill: null, filter: 'all', query: '', editQuests: false, confirmRestore: false };
+  const ui = { open: {}, recipe: {}, confirmDel: null, skill: null, filter: 'all', query: '', editQuests: false, confirmRestore: false, armStart: null };
   let modalQueue = [];
 
   /* ---------- storage ---------- */
@@ -46,6 +50,16 @@
   function saveDraft() {
     try { localStorage.setItem(C.DRAFT_KEY, JSON.stringify(draft)); } catch (e) { /* ignore */ }
   }
+  function loadShop() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SHOP_KEY) || 'null');
+      if (s && s.week === C.weekStart(today()) && Array.isArray(s.done)) return s;
+    } catch (e) { /* ignore */ }
+    return { week: C.weekStart(today()), done: [] };
+  }
+  function saveShop(s) {
+    try { localStorage.setItem(SHOP_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+  }
 
   /* ---------- helpers ---------- */
   function today() { return C.dateKey(new Date()); }
@@ -57,20 +71,28 @@
       ? { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }
       : { weekday: 'short', month: 'short', day: 'numeric' });
   }
+  function fmtShort(k) { return C.parseKey(k).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
   function fmtKg(n) {
     n = Math.round(n || 0);
     return n >= 10000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
   }
+  function fmtK(n) { return Math.round(n).toLocaleString('en-US'); }
   function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
-  function panel(title, body, cls, extraHead) {
-    return '<section class="panel ' + (cls || '') + '">' +
+  function signed(n, dp) { return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n).toFixed(dp == null ? 1 : dp); }
+  function panel(title, body, cls, extraHead, id) {
+    return '<section class="panel ' + (cls || '') + '"' + (id ? ' id="' + id + '"' : '') + '>' +
       (title ? '<div class="sec-row"><h2 class="sec-title">[ ' + title + ' ]</h2>' + (extraHead || '') + '</div>' : '') +
       body + '</section>';
   }
   function chip(p) { return '<span class="chip p-' + p + '">' + esc(C.PART_LABEL[p]) + '</span>'; }
+  function exName(id) { const d = C.findExercise(state, id); return d ? d.name : id; }
   function sessionTitle(ses) {
     if (ses.quick) return ses.rest ? 'Rest day' : 'Quick log';
     return ses.name || 'Training session';
+  }
+  function bar(value, max, cls, label) {
+    const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+    return '<div class="pbar ' + (cls || '') + '" role="progressbar" aria-label="' + esc(label) + '" aria-valuemin="0" aria-valuemax="' + Math.round(max) + '" aria-valuenow="' + Math.round(value) + '"><i style="width:' + pct.toFixed(1) + '%"></i></div>';
   }
   let toastTimer = null;
   function toast(msg) {
@@ -78,30 +100,34 @@
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
   }
   function typing() {
     const el = document.activeElement;
     return el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
   }
+  function targets() { return C.dietTargets(state, today()); }
 
   /* ---------- render ---------- */
   function render() {
     a = C.analyze(state, today());
     $('#topLevel').textContent = 'LV ' + a.level.level + ' · ' + (a.rank.rank === 'National' ? 'NATIONAL' : a.rank.rank + '-RANK');
-    $$('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
+    const navTab = tab === 'history' ? 'stats' : tab;
+    $$('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === navTab ? 'page' : 'false'));
     main.classList.toggle('has-bar', tab === 'log');
     document.body.classList.toggle('has-bar', tab === 'log');
     main.innerHTML = VIEWS[tab]();
     if (tab === 'stats') wireStats();
   }
-  function setTab(t) {
+  function setTab(t, anchor) {
     if (!TABS.includes(t)) return;
     tab = t;
     localStorage.setItem(TAB_KEY, t);
     ui.confirmDel = null;
+    ui.armStart = null;
     render();
-    window.scrollTo(0, 0);
+    const el = anchor && document.getElementById(anchor);
+    if (el) el.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
   }
 
   /** run a mutation and announce a level up if it caused one */
@@ -117,6 +143,24 @@
   }
 
   /* ================= HOME ================= */
+  function setupPanel() {
+    const s = state.settings, p = s.profile;
+    const phases = Object.keys(C.PHASES).map((k) => '<option value="' + k + '"' + (s.plan.phase === k ? ' selected' : '') + '>' + C.PHASES[k].label + ': ' + C.PHASES[k].check.toLowerCase() + '</option>').join('');
+    return panel('AWAKENING',
+      '<p class="sub mt0">The System needs your stats once to set your calorie and protein targets. They stay on this phone.</p>' +
+      '<div class="grid2">' +
+      '<label class="field"><span>Name</span><input class="input" id="suName" maxlength="40" value="' + esc(s.name) + '" autocomplete="off"></label>' +
+      '<label class="field"><span>Weight (kg)</span><input class="input" id="suKg" inputmode="decimal" placeholder="e.g. 80" autocomplete="off"></label>' +
+      '<label class="field"><span>Height (cm)</span><input class="input" id="suHeight" inputmode="decimal" placeholder="e.g. 180" autocomplete="off"></label>' +
+      '<label class="field"><span>Age</span><input class="input" id="suAge" inputmode="numeric" placeholder="e.g. 30" autocomplete="off"></label>' +
+      '<label class="field"><span>Sex</span><select class="input" id="suSex"><option value="male"' + (p.sex === 'male' ? ' selected' : '') + '>Male</option><option value="female"' + (p.sex === 'female' ? ' selected' : '') + '>Female</option></select></label>' +
+      '<label class="field"><span>Train at</span><select class="input" id="suMode"><option value="gym">Gym</option><option value="home"' + (s.plan.mode === 'home' ? ' selected' : '') + '>Home</option></select></label>' +
+      '</div>' +
+      '<label class="field"><span>Mirror check: phase</span><select class="input" id="suPhase">' + phases + '</select></label>' +
+      '<p class="sub">Mirror check: morning, before eating, good light, relaxed.</p>' +
+      '<button class="btn primary block" data-action="setup">Begin the plan</button>', 'setup');
+  }
+
   function rankHex(rank) {
     const label = rank.rank === 'National' ? 'N' : rank.rank;
     return '<svg class="rank-hex" viewBox="0 0 84 94" role="img" aria-label="Rank ' + esc(rank.rank) + '">' +
@@ -125,6 +169,17 @@
       '<text x="42" y="55" text-anchor="middle" font-size="34" font-weight="700" fill="var(--text)">' + esc(label) + '</text>' +
       '<text x="42" y="73" text-anchor="middle" font-size="9" letter-spacing="2" fill="var(--muted)">' + (rank.rank === 'National' ? 'NATIONAL' : 'RANK') + '</text>' +
       '</svg>';
+  }
+
+  function goalLine() {
+    const tr = C.weightTrend(state, a.today);
+    const cp = C.checkpoint(state, a.today);
+    const bits = ['<b>' + esc(C.PHASES[state.settings.plan.phase].label.toUpperCase()) + '</b>'];
+    if (tr.current) bits.push(tr.current.toFixed(1) + ' kg');
+    if (tr.rate1 != null) bits.push(signed(tr.rate1) + ' kg/wk');
+    if (state.settings.plan.start) bits.push('Week ' + cp.week);
+    if (state.settings.plan.start) bits.push(cp.due ? '<span class="accent">Checkpoint today</span>' : 'Checkpoint in ' + plural(cp.next, 'day'));
+    return '<p class="goal-line">' + bits.join(' · ') + '</p>';
   }
 
   function statusWindow() {
@@ -137,6 +192,7 @@
       '</div>' + rankHex(a.rank) + '</div>' +
       '<div class="xpbar" role="progressbar" aria-label="XP to next level" aria-valuemin="0" aria-valuemax="' + lv.need + '" aria-valuenow="' + lv.into + '"><i style="width:' + (lv.pct * 100).toFixed(1) + '%"></i></div>' +
       '<div class="xp-meta"><span>XP ' + lv.into + ' / ' + lv.need + '</span><span>TOTAL ' + lv.xp + '</span></div>' +
+      (state.settings.profile.done ? goalLine() : '') +
       '<div class="streak' + (st.current ? '' : ' cold') + '"><span class="num">' + st.current + '</span><div><div class="streak-l">DAY STREAK</div>' +
       '<div class="sub">Best ' + st.longest + ' · ' + (st.todayActive ? 'Today logged' : st.current ? 'Log today to keep it' : 'Log a day to start') + '</div></div></div>',
       'status');
@@ -145,6 +201,71 @@
   function penaltyPanel() {
     return panel('PENALTY ZONE',
       '<p>Streak lost. The System has noted your absence.<br>Log a training or rest day to begin a new streak.</p>', 'penalty');
+  }
+
+  function checkpointPanel() {
+    return panel('CHECKPOINT',
+      '<p class="sub mt0">Four more weeks done. Take a progress photo in the same spot and light as last time, then do the mirror check. If your abs now show on a cut, switch to lean gain.</p>' +
+      '<button class="btn block" data-tab="plan">Review phase</button>', 'checkpoint');
+  }
+
+  function missionPanel() {
+    const pd = C.planDay(state, a.today);
+    const done = a.todayQuests.auto.mission;
+    const mode = pd.mode === 'home' ? 'HOME' : 'GYM';
+    let body = '<div class="row between"><div><h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + '</p></div>' +
+      (pd.ex.length ? '<span class="tag">' + mode + '</span>' : '') + '</div>';
+    if (pd.ex.length) {
+      body += '<ul class="ex-list">' + pd.ex.map((t) => '<li><span>' + esc(exName(t.id)) + '</span><span>' + esc(C.targetText(t)) + '</span></li>').join('') + '</ul>';
+      if (done) body += '<p class="cleared">Mission cleared</p><button class="btn block ghost" data-action="start-plan" data-day="' + pd.key + '">Log it again</button>';
+      else {
+        const cont = draft.planDay === pd.key && draft.date === a.today && draft.exercises.length;
+        const armed = ui.armStart === pd.key;
+        body += '<button class="btn primary block" data-action="' + (cont ? 'go-log' : 'start-plan') + '" data-day="' + pd.key + '">' +
+          (cont ? 'Continue workout' : armed ? 'Replace your current draft?' : 'Start workout') + '</button>';
+        if (pd.optional) body += '<button class="btn block ghost" data-action="quick" data-part="rest" style="margin-top:6px">Rest instead</button>';
+      }
+    } else {
+      body += done ? '<p class="cleared">Recovery logged</p>'
+        : '<button class="btn primary block" data-action="quick" data-part="rest">Log rest day</button>';
+    }
+    return panel('TODAY\'S MISSION', body, 'mission');
+  }
+
+  function fuelPanel(full) {
+    const t = targets();
+    const f = C.foodTotals(state, a.today);
+    const meals = C.planMeals(t.phase);
+    const items = meals.map((m) => {
+      const on = f.done.includes(m.id);
+      return '<button class="quest" data-action="food" data-id="' + m.id + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
+        '<span class="ql">' + esc(m.name) + ' · ' + esc(m.title) + '</span><span class="qx">' + m.kcal + ' kcal · ' + m.p + ' g</span></button>';
+    }).join('');
+    const extras = f.extra.map((e) => '<div class="extra"><span>' + esc(e.name) + '</span><span class="muted">' + e.kcal + ' kcal · ' + e.p + ' g</span>' +
+      '<button class="del-x" data-action="food-del" data-id="' + esc(e.id) + '" aria-label="Remove ' + esc(e.name) + '">×</button></div>').join('');
+    const inRange = f.kcal >= t.lo && f.kcal <= t.hi;
+    const body =
+      '<div class="fuel-row"><div class="row between"><span class="fl">Calories</span><span class="num">' + fmtK(f.kcal) + ' <span class="muted">/ ' + fmtK(t.kcal) + '</span></span></div>' +
+      bar(f.kcal, t.kcal, f.kcal > t.hi ? 'over' : inRange ? 'ok' : '', 'Calories eaten') + '</div>' +
+      '<div class="fuel-row"><div class="row between"><span class="fl">Protein</span><span class="num">' + f.p + ' g <span class="muted">/ ' + t.protein + ' g</span></span></div>' +
+      bar(f.p, t.protein, f.p >= t.protein ? 'ok' : '', 'Protein eaten') + '</div>' +
+      '<p class="sub">Target ' + fmtK(t.lo) + '–' + fmtK(t.hi) + ' kcal · fat ' + t.fat + ' g · carbs ' + t.carbs + ' g</p>' +
+      items + extras +
+      '<div class="row" style="margin-top:10px"><button class="btn small" data-action="open-food">+ Other food</button>' +
+      (full ? '' : '<button class="btn small ghost" data-tab="food">Recipes + shopping list</button>') + '</div>';
+    return panel('FUEL', body, '', '', 'fuel');
+  }
+
+  function weighPanel() {
+    const tr = C.weightTrend(state, a.today);
+    const todayKg = state.weights[a.today];
+    const info = tr.current
+      ? '<p class="sub mt0">7-day average <b class="num">' + tr.current.toFixed(1) + ' kg</b>' + (tr.rate1 != null ? ' · ' + signed(tr.rate1) + ' kg vs last week' : ' · trend after 2 weeks of weigh-ins') + '</p>'
+      : '<p class="sub mt0">Weigh yourself every morning after the toilet, before eating. The weekly average sets your calories.</p>';
+    return panel('WEIGH-IN',
+      info + '<div class="weigh"><input class="input" id="wKg" inputmode="decimal" autocomplete="off" aria-label="Weight in kg" placeholder="kg" value="' + (todayKg ? todayKg : '') + '">' +
+      '<button class="btn' + (todayKg ? '' : ' primary') + '" data-action="weigh">' + (todayKg ? 'Update' : 'Log weight') + '</button></div>' +
+      (todayKg ? '<p class="cleared">Logged today: ' + todayKg + ' kg</p>' : ''));
   }
 
   function trainedToday() {
@@ -163,9 +284,9 @@
       '<span class="pname">Rest day</span><span class="pmeta">' + (rest ? 'Logged · streak kept' : 'Keeps your streak') + '</span></button>';
     const nu = C.nextUp(a);
     const next = nu
-      ? '<p class="next-up">Next up: <b>' + C.PART_LABEL[nu.part] + '</b> · ' + (nu.days === null ? 'never trained' : plural(nu.days, 'day') + ' rested') + '</p>'
+      ? '<p class="next-up">Longest rested: <b>' + C.PART_LABEL[nu.part] + '</b> · ' + (nu.days === null ? 'never trained' : plural(nu.days, 'day')) + '</p>'
       : '<p class="next-up">Every body part cleared today.</p>';
-    return panel('TRAINED TODAY?', '<div class="part-grid">' + btns + restBtn + '</div>' + next);
+    return panel('TRAINED TODAY?', '<p class="sub mt0">Trained without logging details? One tap logs it.</p><div class="part-grid">' + btns + restBtn + '</div>' + next);
   }
 
   function weekStrip() {
@@ -177,10 +298,11 @@
       const parts = d ? C.PARTS.filter((p) => d.parts.has(p)) : [];
       const dots = parts.map((p) => '<i class="dot p-' + p + '" title="' + C.PART_LABEL[p] + '"></i>').join('');
       const rest = d && d.rest && !parts.length;
-      const cls = (k === a.today ? ' today' : '') + (k > a.today ? ' future' : '');
-      const label = l + ' ' + C.parseKey(k).getDate() + ': ' + (parts.length ? parts.map((p) => C.PART_LABEL[p]).join(', ') : rest ? 'rest' : 'nothing logged');
+      const pk = C.PLAN_WEEK[i];
+      const cls = (k === a.today ? ' today' : '') + (k > a.today ? ' future' : '') + (C.TRAIN_KEYS.includes(pk) ? ' plan-train' : '');
+      const label = l + ' ' + C.parseKey(k).getDate() + ' (plan: ' + DAY_ABBR[pk] + '): ' + (parts.length ? parts.map((p) => C.PART_LABEL[p]).join(', ') : rest ? 'rest' : 'nothing logged');
       return '<div class="wday' + cls + '" aria-label="' + esc(label) + '"><span class="wl">' + l.slice(0, 1) + '</span><span class="wn">' +
-        C.parseKey(k).getDate() + '</span><span class="dots">' + dots + '</span>' + (rest ? '<span class="rest-lbl">REST</span>' : '') + '</div>';
+        C.parseKey(k).getDate() + '</span><span class="wp">' + DAY_ABBR[pk] + '</span><span class="dots">' + dots + '</span>' + (rest ? '<span class="rest-lbl">REST</span>' : '') + '</div>';
     }).join('');
     const legend = C.PARTS.map((p) => '<span><i class="dot p-' + p + '"></i>' + C.PART_LABEL[p] + '</span>').join('');
     return panel('THIS WEEK', '<div class="week">' + cells + '</div><div class="legend">' + legend + '</div>');
@@ -198,7 +320,6 @@
     const poly = (r) => keys.map((_, i) => pt(i, r).map((n) => n.toFixed(1)).join(',')).join(' ');
     let s = '<svg class="radar" viewBox="0 0 300 300" role="img" aria-label="Attribute radar: ' +
       keys.map((k) => k + ' ' + attrs[k]).join(', ') + '">';
-    // tick ring
     s += '<circle cx="150" cy="150" r="114" fill="none" stroke="var(--line)" stroke-width="1"/>';
     for (let i = 0; i < 72; i++) {
       const ang = (i * Math.PI * 2) / 72;
@@ -236,7 +357,7 @@
 
   function recentClears() {
     const list = C.sortedSessions(state).reverse().slice(0, 5);
-    if (!list.length) return panel('RECENT CLEARS', '<p class="empty">No clears yet. Tap a body part above to log today.</p>');
+    if (!list.length) return panel('RECENT CLEARS', '<p class="empty">No clears yet. Start today\'s mission above.</p>');
     const items = list.map((ses) => {
       const info = a.sessions[ses.id];
       const parts = info.summary.parts;
@@ -246,11 +367,96 @@
       return '<li><div><div class="t">' + esc(sessionTitle(ses)) + ' <span class="s">· ' + esc(fmtDate(ses.date)) + '</span></div><div class="s chip-parts">' + sub + '</div></div>' +
         '<span class="xp-tag">' + (info.xp.total ? '+' + info.xp.total + ' XP' : '—') + '</span></li>';
     }).join('');
-    return panel('RECENT CLEARS', '<ul class="list">' + items + '</ul>');
+    return panel('RECENT CLEARS', '<ul class="list">' + items + '</ul>', '', '<button class="btn small ghost" data-tab="history">See all</button>');
   }
 
   function viewHome() {
-    return statusWindow() + (a.streak.lost ? penaltyPanel() : '') + trainedToday() + weekStrip() + attributes() + recentClears();
+    const cp = C.checkpoint(state, a.today);
+    return (state.settings.profile.done ? '' : setupPanel()) + statusWindow() + (a.streak.lost ? penaltyPanel() : '') +
+      (cp.due ? checkpointPanel() : '') + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday() +
+      attributes() + recentClears();
+  }
+
+  /* ================= PLAN ================= */
+  function viewPlan() {
+    const s = state.settings;
+    const t = targets();
+    const phases = Object.keys(C.PHASES).map((k) =>
+      '<button class="phase-btn" data-action="phase" data-phase="' + k + '" aria-pressed="' + (s.plan.phase === k) + '"><strong>' + C.PHASES[k].label + '</strong><span>' + esc(C.PHASES[k].check) + '</span></button>').join('');
+    const adv = C.adjustAdvice(state, a.today);
+    const advice = adv
+      ? '<div class="advice"><p>' + esc(adv.text) + '</p><button class="btn small primary" data-action="apply-adjust" data-delta="' + adv.delta + '">Apply ' + (adv.delta > 0 ? '+' : '−') + Math.abs(adv.delta) + ' kcal</button></div>'
+      : '<p class="sub">' + (C.weightTrend(state, a.today).rate1 == null ? 'Weekly calorie advice starts after 2 weeks of weigh-ins (at least 3 a week).' : 'Your weight is moving at the right speed. No change needed this week.') + '</p>';
+    const adj = s.plan.kcalAdjust ? '<p class="sub">Manual adjustment: ' + (s.plan.kcalAdjust > 0 ? '+' : '−') + Math.abs(s.plan.kcalAdjust) + ' kcal · <button class="linkbtn" data-action="reset-adjust">reset</button></p>' : '';
+    const goal = panel('GOAL',
+      '<p class="sub mt0">Pick your phase with the mirror check: morning, before eating, good light, relaxed.</p>' +
+      '<div class="phases" role="group" aria-label="Phase">' + phases + '</div>' +
+      '<div class="target-big"><span class="num">' + fmtK(t.kcal) + '</span><span>kcal a day</span></div>' +
+      '<div class="macros">' +
+      '<div class="m"><span class="num">' + t.protein + ' g</span><small>protein · 2.2 g/kg</small></div>' +
+      '<div class="m"><span class="num">' + t.fat + ' g</span><small>fat</small></div>' +
+      '<div class="m"><span class="num">' + t.carbs + ' g</span><small>carbs</small></div></div>' +
+      '<p class="sub">' + esc(C.PHASES[t.phase].rate) + '. Maintenance ≈ ' + fmtK(t.maint) + ' kcal (Mifflin-St Jeor × ' + C.ACTIVITY + ' at ' + t.kg + ' kg). It is an estimate, so the weekly check below corrects it.</p>' +
+      advice + adj);
+    const week = C.PLAN_WEEK.map((k, i) => {
+      const d = C.PLAN[s.plan.mode][k];
+      const cls = C.TRAIN_KEYS.includes(k) ? 'pw tr' : k === 'x' ? 'pw op' : 'pw';
+      return '<div class="' + cls + '"><b>' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] + '</b>' + esc(d ? d.name : C.REST_DAYS[k].name.split(' ')[0]) + '</div>';
+    }).join('');
+    const days = ['ua', 'la', 'ub', 'lb', 'x'].map((k) => {
+      const d = C.PLAN[s.plan.mode][k];
+      return '<div class="pday"><h3>' + esc(d.name) + '<small>' + esc(d.focus) + '</small></h3><ul class="ex-list">' +
+        d.ex.map((t2) => '<li><span>' + esc(exName(t2.id)) + '</span><span>' + esc(C.targetText(t2)) + '</span></li>').join('') + '</ul>' +
+        '<button class="btn small block" data-action="start-plan" data-day="' + k + '">' + (ui.armStart === k ? 'Replace your current draft?' : 'Start ' + esc(d.name)) + '</button></div>';
+    }).join('');
+    const training = panel('TRAINING',
+      '<div class="seg" role="group" aria-label="Where you train">' +
+      ['gym', 'home'].map((m) => '<button data-action="mode" data-mode="' + m + '" aria-pressed="' + (s.plan.mode === m) + '">' + (m === 'gym' ? 'Gym' : 'Home') + '</button>').join('') + '</div>' +
+      '<p class="sub">' + esc(C.MODE_NOTE[s.plan.mode]) + '</p>' +
+      '<div class="pweek">' + week + '</div><div class="pdays">' + days + '</div>', '', '', 'training');
+    const rules = panel('RULES',
+      '<ul class="rules">' +
+      '<li><b>Add weight or reps.</b> When every set hits the top of its range, the Log suggests the next step (+2.5 kg, or +1 kg on light dumbbells).</li>' +
+      '<li><b>Train close to failure.</b> End most sets with 1–2 reps left; the last set can go all the way.</li>' +
+      '<li><b>Rest.</b> 2–3 min between sets of the big lifts, 60–90 s on small exercises.</li>' +
+      '<li><b>Protein every day.</b> Keep it at target on rest days too; carbs and fat are what you adjust.</li>' +
+      '<li><b>Checkpoint every 4 weeks.</b> Retake your progress photo and redo the mirror check.</li></ul>' +
+      '<p class="sub">Targets follow the ISSN protein position stand (Jäger et al. 2017), Helms et al. 2014 and Iraki et al. 2019; training volume and frequency follow Schoenfeld et al. 2016–2017. Estimates, not medical advice.</p>');
+    return goal + training + rules;
+  }
+
+  /* ================= FOOD ================= */
+  function recipeCard(m, t) {
+    const open = !!ui.recipe[m.id];
+    let h = '<div class="recipe"><button class="hh" data-action="recipe" data-id="' + m.id + '" aria-expanded="' + open + '">' +
+      '<span><span class="t">' + esc(m.title) + '</span><br><span class="s">' + esc(m.name) + ' · ' + m.mins + ' min · ' + m.kcal + ' kcal · ' + m.p + ' g protein</span></span><span class="chev" aria-hidden="true">' + (open ? '−' : '+') + '</span></button>';
+    if (open) {
+      h += '<div class="hd"><h4>You need</h4><ul class="ing">' + m.ing.map((i) =>
+        '<li><span>' + esc(i.name) + (i.note ? ' <span class="muted">(' + esc(i.note) + ')</span>' : '') + '</span><span class="num">' + (i.qty == null ? 'to taste' : esc(String(i.qty)) + ' ' + esc(i.unit)) + '</span></li>').join('') + '</ul>' +
+        '<h4>How to cook it</h4><ol class="steps">' + m.steps.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' +
+        (m.prep ? '<p class="sub"><b>Meal prep:</b> ' + esc(m.prep) + '</p>' : '') + '</div>';
+    }
+    return h + '</div>';
+  }
+  function viewFood() {
+    const t = targets();
+    const meals = C.planMeals(t.phase);
+    const recipes = panel('RECIPES', '<p class="sub mt0">One day of the ' + esc(C.PHASES[t.phase].label.toLowerCase()) + ' plan. Weigh food with a kitchen scale for the first weeks.</p>' + meals.map((m) => recipeCard(m, t)).join(''));
+    const shop = loadShop();
+    const groups = C.shoppingList(t.phase, 7);
+    const total = groups.reduce((n, g) => n + g.items.length, 0);
+    const shopBody = '<p class="sub mt0">7 days of the plan. ' + shop.done.length + ' / ' + total + ' in the basket. The list resets every Monday.</p>' +
+      groups.map((g) => '<h4 class="aisle">' + esc(g.aisle) + '</h4>' + g.items.map((i) => {
+        const on = shop.done.includes(i.key);
+        return '<button class="quest" data-action="shop" data-key="' + esc(i.key) + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
+          '<span class="ql">' + esc(i.name) + '</span><span class="prog">' + esc(i.text) + '</span></button>';
+      }).join('')).join('') +
+      (shop.done.length ? '<button class="btn small ghost" data-action="shop-reset">Untick all</button>' : '');
+    const kitchen = panel('KITCHEN KIT', '<ul class="list">' + C.KITCHEN.filter((k) => !k.phase || k.phase === t.phase).map((k) =>
+      '<li><div><div class="t">' + esc(k.name) + '</div><div class="s">' + esc(k.why) + '</div></div></li>').join('') + '</ul>');
+    const swaps = panel('SWAPS', '<p class="sub mt0">Keep the portion and the day stays close to target.</p><ul class="list">' + C.SWAPS.map((s) =>
+      '<li><div><div class="t">' + esc(s[0]) + '</div><div class="s">⇄ ' + esc(s[1]) + '</div></div></li>').join('') + '</ul>');
+    return fuelPanel(true) + recipes + panel('SHOPPING LIST', shopBody) + kitchen + swaps;
   }
 
   /* ================= LOG ================= */
@@ -262,15 +468,19 @@
   function exCard(ex) {
     const cardio = ex.part === 'cardio';
     const f1 = cardio ? 'min' : 'kg', f2 = cardio ? 'km' : 'reps';
+    const tg = ex.target;
+    const repPh = tg ? (tg.lo === 'max' ? 'max' : tg.lo === tg.hi ? String(tg.lo) : tg.lo + '–' + tg.hi) : '';
     const rows = ex.sets.map((s, i) =>
       '<div class="set-row"><span class="si">' + (i + 1) + '</span>' +
-      '<input class="input" type="text" inputmode="decimal" autocomplete="off" aria-label="Set ' + (i + 1) + ' ' + f1 + '" data-k="' + esc(ex.k) + '" data-i="' + i + '" data-f="' + f1 + '" value="' + esc(s[f1] == null ? '' : s[f1]) + '">' +
+      '<input class="input" type="text" inputmode="decimal" autocomplete="off" aria-label="Set ' + (i + 1) + ' ' + f1 + '" data-k="' + esc(ex.k) + '" data-i="' + i + '" data-f="' + f1 + '" value="' + esc(s[f1] == null ? '' : s[f1]) + '"' + (ex.bw && !cardio ? ' placeholder="0"' : '') + '>' +
       '<span class="x">' + (cardio ? '/' : '×') + '</span>' +
-      '<input class="input" type="text" inputmode="' + (cardio ? 'decimal' : 'numeric') + '" autocomplete="off" aria-label="Set ' + (i + 1) + ' ' + f2 + '" data-k="' + esc(ex.k) + '" data-i="' + i + '" data-f="' + f2 + '" value="' + esc(s[f2] == null ? '' : s[f2]) + '">' +
+      '<input class="input" type="text" inputmode="' + (cardio ? 'decimal' : 'numeric') + '" autocomplete="off" aria-label="Set ' + (i + 1) + ' ' + f2 + '" data-k="' + esc(ex.k) + '" data-i="' + i + '" data-f="' + f2 + '" value="' + esc(s[f2] == null ? '' : s[f2]) + '"' + (repPh ? ' placeholder="' + esc(repPh) + '"' : '') + '>' +
       '<button class="del-x" data-action="remove-set" data-k="' + esc(ex.k) + '" data-i="' + i + '" aria-label="Remove set ' + (i + 1) + '">−</button></div>').join('');
     return '<section class="panel ex-card" data-card="' + esc(ex.k) + '">' +
-      '<div class="ex-head"><div><div class="ex-name">' + esc(ex.name) + '</div><div class="sub">' + C.PART_LABEL[ex.part] + (ex.bw ? ' · counts bodyweight' : '') + '</div></div>' +
+      '<div class="ex-head"><div><div class="ex-name">' + esc(ex.name) + '</div><div class="sub">' + C.PART_LABEL[ex.part] + (ex.bw ? ' · bodyweight + added kg' : '') + '</div></div>' +
       '<button class="del-x" data-action="remove-ex" data-k="' + esc(ex.k) + '" aria-label="Remove ' + esc(ex.name) + '">×</button></div>' +
+      (tg ? '<div class="target">Target ' + esc(C.targetText(tg)) + '</div>' : '') +
+      (ex.hint ? '<div class="hint">↑ ' + esc(ex.hint) + '</div>' : '') +
       '<div class="last">' + lastText(ex) + '</div>' +
       '<div class="unit-head"><span>SET</span><span>' + (cardio ? 'MIN' : ex.bw ? '+KG' : 'KG') + '</span><span></span><span>' + (cardio ? 'KM' : 'REPS') + '</span><span></span></div>' +
       rows + '<button class="btn small ghost" data-action="add-set" data-k="' + esc(ex.k) + '">+ Add set</button></section>';
@@ -295,17 +505,32 @@
   function updateBar() { const b = $('#logBar'); if (b) b.innerHTML = barHtml(); }
 
   function viewLog() {
+    const pd = C.planDay(state, today());
+    const startToday = !draft.exercises.length && pd.ex.length
+      ? '<button class="btn block primary" data-action="start-plan" data-day="' + pd.key + '" style="margin-bottom:12px">Load today\'s plan: ' + esc(pd.name) + '</button>' : '';
     const head = panel('DUNGEON LOG',
       '<div class="grid2"><label class="field"><span>Date</span><input class="input" type="date" data-field="date" max="' + today() + '" value="' + esc(draft.date) + '"></label>' +
-      '<label class="field"><span>Name</span><input class="input" type="text" data-field="name" maxlength="60" placeholder="Push day" value="' + esc(draft.name) + '"></label></div>' +
-      '<p class="sub" style="margin:0">Optional detail. For a fast log, tap a body part on Home.</p>');
+      '<label class="field"><span>Name</span><input class="input" type="text" data-field="name" maxlength="60" placeholder="Upper A" value="' + esc(draft.name) + '"></label></div>' +
+      '<p class="sub" style="margin:0">Load a plan day for pre-filled sets, or add exercises yourself.</p>');
     const list = draft.exercises.length ? draft.exercises.map(exCard).join('') : '';
-    return head + '<div id="exList">' + list + '</div>' +
+    return head + startToday + '<div id="exList">' + list + '</div>' +
       '<button class="btn block" data-action="open-picker">+ Add exercise</button>' +
       (draft.exercises.length ? '<button class="btn block ghost" data-action="discard-draft" style="margin-top:8px">Discard draft</button>' : '') +
       '<div class="sticky-bar" id="logBar">' + barHtml() + '</div>';
   }
   function findDraftEx(k) { return draft.exercises.find((e) => e.k === k); }
+
+  function startPlan(key) {
+    if (draft.exercises.length && !(draft.planDay === key && draft.date === today()) && ui.armStart !== key) {
+      ui.armStart = key; render(); return;
+    }
+    ui.armStart = null;
+    if (!(draft.planDay === key && draft.date === today() && draft.exercises.length)) {
+      draft = C.planDraft(state, today(), key);
+      saveDraft();
+    }
+    setTab('log');
+  }
 
   function addExercise(def) {
     const key = C.exKey(def);
@@ -370,6 +595,14 @@
       '<label class="check"><input type="checkbox" id="cxBw"> Counts bodyweight (load = bodyweight + added kg)</label>' +
       '<button class="btn block" data-action="create-custom">Create & add</button></details></div>');
   }
+  function openFoodSheet() {
+    openSheet('Other food',
+      '<div class="sheet-body"><p class="sub mt0">Ate something off the plan? Add it from the label or a calorie app.</p>' +
+      '<label class="field"><span>What</span><input class="input" id="fName" maxlength="60" autocomplete="off" placeholder="e.g. Chicken wrap"></label>' +
+      '<div class="grid2"><label class="field"><span>Calories (kcal)</span><input class="input" id="fKcal" inputmode="numeric" autocomplete="off"></label>' +
+      '<label class="field"><span>Protein (g)</span><input class="input" id="fP" inputmode="numeric" autocomplete="off"></label></div>' +
+      '<button class="btn primary block" data-action="add-food">Add</button></div>');
+  }
 
   /* ---------- sheet / modal ---------- */
   let lastFocus = null;
@@ -401,6 +634,7 @@
     rep.prs.forEach((pr) => {
       h += '<div class="record">NEW RECORD — ' + esc(pr.name) + ': e1RM ' + C.fmtNum(pr.value) + ' kg (+' + C.fmtNum(pr.value - pr.prev) + ')</div>';
     });
+    if (rep.dailyXP > 0) h += '<div class="line"><span>Daily quests (mission cleared)</span><b>+' + rep.dailyXP + '</b></div>';
     rep.weekly.forEach((q) => { h += '<div class="line"><span>Weekly quest: ' + esc(q.label) + '</span><b>+' + C.XP.weeklyQuest + '</b></div>'; });
     if (rep.weeklyAll) h += '<div class="line"><span>All weekly quests cleared</span><b>+' + C.XP.weeklyAll + '</b></div>';
     h += '<div class="line total"><span>XP gained</span><b>+' + rep.gained + '</b></div>' +
@@ -439,10 +673,18 @@
     const s = Math.max(0, Math.floor(ms / 1000));
     return String(Math.floor(s / 3600)).padStart(2, '0') + ':' + String(Math.floor((s % 3600) / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   }
+  function autoQuest(on, label, status) {
+    return '<div class="quest auto" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
+      '<span class="ql">' + label + ' <span class="tag">AUTO</span></span><span class="qx">' + esc(status) + '</span></div>';
+  }
   function viewQuests() {
     const t = a.today;
     const done = (state.qlog[t] && state.qlog[t].done) || [];
     const quests = state.settings.quests;
+    const st = a.todayQuests;
+    const pd = C.planDay(state, t);
+    const tg = targets();
+    const f = C.foodTotals(state, t);
     let daily;
     if (ui.editQuests) {
       daily = quests.map((q, i) =>
@@ -450,16 +692,18 @@
         '<button class="del-x" data-action="quest-del" data-i="' + i + '" aria-label="Delete quest">×</button></div>').join('') +
         '<div class="row"><button class="btn small" data-action="quest-add">+ Add quest</button><button class="btn small primary" data-action="quest-done">Done</button></div>';
     } else {
-      const trained = a.days[t] && a.days[t].parts.size > 0;
-      daily = quests.map((q) => {
-        const on = done.includes(q.id);
-        return '<button class="quest" data-action="quest" data-id="' + esc(q.id) + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
-          '<span class="ql">' + esc(q.label) + '</span><span class="qx">+' + C.XP.dailyQuest + '</span></button>';
-      }).join('') +
-        '<div class="quest auto" aria-pressed="' + !!trained + '"><span class="box" aria-hidden="true">' + (trained ? '✓' : '') + '</span>' +
-        '<span class="ql">Train today <span class="tag">AUTO</span></span><span class="qx">' + (trained ? 'Cleared' : 'Pending') + '</span></div>';
-      const n = quests.filter((q) => done.includes(q.id)).length;
-      daily += '<div class="row between bonus"><span class="sub">Clear all ' + quests.length + ' for +' + C.XP.dailyAll + ' XP</span><span class="num">' + n + ' / ' + quests.length + '</span></div>' +
+      daily =
+        autoQuest(st.auto.mission, 'Mission: ' + esc(pd.name), st.auto.mission ? 'Cleared' : pd.training ? 'Train' : 'Log rest or train') +
+        autoQuest(st.auto.protein, 'Eat ' + tg.protein + ' g protein', f.p + ' / ' + tg.protein + ' g') +
+        autoQuest(st.auto.kcal, 'Calories ' + fmtK(tg.lo) + '–' + fmtK(tg.hi), fmtK(f.kcal) + ' kcal') +
+        autoQuest(st.auto.weigh, 'Weigh in', st.auto.weigh ? state.weights[t] + ' kg' : 'Home tab') +
+        quests.map((q) => {
+          const on = done.includes(q.id);
+          return '<button class="quest" data-action="quest" data-id="' + esc(q.id) + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
+            '<span class="ql">' + esc(q.label) + '</span><span class="qx">+' + C.XP.dailyQuest + '</span></button>';
+        }).join('');
+      const total = 4 + quests.length;
+      daily += '<div class="row between bonus"><span class="sub">Clear all ' + total + ' for +' + C.XP.dailyAll + ' XP</span><span class="num">' + st.doneCount + ' / ' + total + '</span></div>' +
         '<p class="countdown">RESETS IN <b id="countdown">' + fmtDur(msToMidnight()) + '</b></p>';
     }
     const editBtn = ui.editQuests ? '' : '<button class="btn small ghost" data-action="quest-edit">Edit</button>';
@@ -472,15 +716,41 @@
       '<div class="row between bonus"><span class="sub">All three for +' + C.XP.weeklyAll + ' XP</span><span class="num">' + w.doneCount + ' / 3</span></div>' +
       '<p class="countdown">WEEK ' + esc(fmtShort(ws)) + ' – ' + esc(fmtShort(C.addDays(ws, 6))) + ' · RESETS MONDAY</p>';
     return (a.streak.lost ? penaltyPanel() : '') +
-      panel('DAILY QUESTS', '<p class="sub qintro">Complete your daily quests. +' + C.XP.dailyQuest + ' XP each.</p>' + daily, '', editBtn) +
+      panel('DAILY QUESTS', '<p class="sub qintro">Every quest +' + C.XP.dailyQuest + ' XP. Automatic quests tick themselves from your plan, food and weigh-in.</p>' + daily, '', editBtn) +
       panel('WEEKLY QUESTS', weekly);
   }
-  function fmtShort(k) { return C.parseKey(k).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
 
   /* ================= STATS ================= */
+  function weightChart() {
+    const from = C.addDays(a.today, -89);
+    const pts = C.weightTrend(state, a.today).entries.filter((e) => e.date >= from);
+    if (pts.length < 2) return '<p class="empty">Log your weight on the Home tab for a few days to see the trend.</p>';
+    const W = 320, H = 170, pl = 34, pr = 10, pt = 14, pb = 24;
+    const t0 = C.parseKey(pts[0].date).getTime(), t1 = C.parseKey(pts[pts.length - 1].date).getTime();
+    const span = Math.max(1, t1 - t0);
+    let lo = Math.min.apply(null, pts.map((p) => p.kg)), hi = Math.max.apply(null, pts.map((p) => p.kg));
+    if (hi - lo < 2) { lo -= 1; hi += 1; }
+    const x = (d) => pl + ((C.parseKey(d).getTime() - t0) / span) * (W - pl - pr);
+    const y = (v) => pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb);
+    const avg = pts.map((p) => {
+      const win = pts.filter((q) => q.date <= p.date && q.date >= C.addDays(p.date, -6));
+      return { date: p.date, kg: win.reduce((s, q) => s + q.kg, 0) / win.length };
+    });
+    let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Bodyweight over ' + plural(pts.length, 'weigh-in') + ', latest ' + pts[pts.length - 1].kg + ' kg">';
+    for (let i = 0; i <= 3; i++) {
+      const v = lo + ((hi - lo) * i) / 3;
+      s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/>' +
+        '<text x="' + (pl - 6) + '" y="' + (y(v) + 3).toFixed(1) + '" text-anchor="end">' + v.toFixed(1) + '</text>';
+    }
+    s += '<text x="' + pl + '" y="' + (H - 6) + '">' + esc(fmtShort(pts[0].date)) + '</text>' +
+      '<text x="' + (W - pr) + '" y="' + (H - 6) + '" text-anchor="end">' + esc(fmtShort(pts[pts.length - 1].date)) + '</text>';
+    pts.forEach((p) => { s += '<circle cx="' + x(p.date).toFixed(1) + '" cy="' + y(p.kg).toFixed(1) + '" r="2.5" fill="var(--muted)"><title>' + esc(fmtShort(p.date)) + ': ' + p.kg + ' kg</title></circle>'; });
+    s += '<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="' +
+      avg.map((p) => x(p.date).toFixed(1) + ',' + y(p.kg).toFixed(1)).join(' ') + '"/>';
+    return s + '</svg><p class="sub center mt0"><span class="accent">—</span> 7-day average · <span class="muted">●</span> daily weigh-ins</p>';
+  }
   function viewStats() {
     const t = a.today;
-    // body parts, last 30 days
     const from = C.addDays(t, -29);
     const rows = C.PARTS.map((p) => {
       let count = 0;
@@ -493,7 +763,6 @@
     }).join('');
     const parts = panel('BODY PARTS · 30 DAYS', '<p class="sub mt0">Times trained in 30 days · bar = days since last</p><div class="bars">' + rows + '</div>');
 
-    // heatmap 5 weeks
     const start = C.addDays(C.weekStart(t), -28);
     let heat = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((l) => '<span class="hl">' + l + '</span>').join('');
     for (let i = 0; i < 35; i++) {
@@ -507,10 +776,9 @@
     }
     const heatPanel = panel('ACTIVITY · 5 WEEKS', '<div class="heat">' + heat + '</div>');
 
-    // skill tracker
     const hist = Object.values(a.exHistory).sort((x, y) => y.points.length - x.points.length);
     let skill;
-    if (!hist.length) skill = '<p class="empty">Log a strength exercise in the Log tab to track it here.</p>';
+    if (!hist.length) skill = '<p class="empty">Log a strength exercise to track it here.</p>';
     else {
       if (!ui.skill || !a.exHistory[ui.skill]) ui.skill = hist[0].key;
       const h = a.exHistory[ui.skill];
@@ -523,7 +791,6 @@
     }
     const skillPanel = panel('SKILL TRACKER', skill);
 
-    // 8 weeks bars
     const thisWk = C.weekStart(t);
     const weeks = [];
     for (let i = 7; i >= 0; i--) {
@@ -536,10 +803,11 @@
     const tiles = [
       ['Total XP', a.xp.total], ['Training days', a.trainingDays.length], ['Sessions', T.sessions],
       ['Sets', T.sets], ['Volume kg', fmtKg(T.volume)], ['Records', T.prs],
-      ['Cardio min', Math.round(T.cardioMin)], ['Cardio km', C.fmtNum(T.km)], ['Longest streak', a.streak.longest],
+      ['Cardio min', Math.round(T.cardioMin)], ['Weigh-ins', Object.keys(state.weights).length], ['Longest streak', a.streak.longest],
       ['Quests done', T.dailyDone], ['Quick logs', T.quick], ['Rank', a.rank.rank]
     ].map((x) => '<div class="tile"><div class="v">' + esc(x[1]) + '</div><div class="k">' + x[0] + '</div></div>').join('');
-    return parts + heatPanel + skillPanel + weeksPanel + panel('LIFETIME', '<div class="tiles">' + tiles + '</div>');
+    return panel('BODYWEIGHT', weightChart(), '', '<button class="btn small ghost" data-tab="history">History</button>') +
+      skillPanel + parts + heatPanel + weeksPanel + panel('LIFETIME', '<div class="tiles">' + tiles + '</div>');
   }
   function wireStats() {
     const sel = $('#skillSel');
@@ -576,7 +844,7 @@
     const W = 320, H = 150, pb = 22, pt = 16, bw = 26;
     const step = (W - 20) / weeks.length;
     let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Training days per week: ' + weeks.map((w) => w.n).join(', ') + '">';
-    [0, 3.5, 7].forEach((v) => {
+    [0, 4, 7].forEach((v) => {
       const yy = pt + (1 - v / 7) * (H - pt - pb);
       s += '<line x1="10" x2="' + (W - 10) + '" y1="' + yy + '" y2="' + yy + '" stroke="var(--line)" stroke-width="1"' + (v ? ' stroke-dasharray="2 4"' : '') + '/>';
     });
@@ -588,13 +856,14 @@
         '<text x="' + cx + '" y="' + (H - pb - h - 4) + '" text-anchor="middle" fill="var(--text)">' + w.n + '</text>' +
         '<text x="' + cx + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(fmtShort(w.ws).replace(/\s/, '\u00a0')) + '</text>';
     });
-    return s + '</svg>';
+    return s + '</svg><p class="sub center mt0">Dashed line: the plan\'s 4 days a week</p>';
   }
 
   /* ================= HISTORY ================= */
   function viewHistory() {
     const list = C.sortedSessions(state).reverse();
-    if (!list.length) return panel('HISTORY', '<p class="empty">No sessions yet.</p>');
+    const back = '<button class="btn small ghost" data-tab="stats">← Stats</button>';
+    if (!list.length) return panel('HISTORY', '<p class="empty">No sessions yet.</p>', '', back);
     let html = '', month = '';
     for (const ses of list) {
       const m = C.parseKey(ses.date).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
@@ -623,17 +892,20 @@
       }
       html += '</div>';
     }
-    return panel('HISTORY', '<p class="sub mt0">' + plural(list.length, 'entry').replace('entrys', 'entries') + ' · tap to expand</p>') + html;
+    return panel('HISTORY', '<p class="sub mt0">' + (list.length === 1 ? '1 entry' : list.length + ' entries') + ' · tap to expand</p>', '', back) + html;
   }
 
   /* ================= SETTINGS ================= */
   function openSettings() {
-    const st = state.settings;
+    const st = state.settings, p = st.profile;
     openSheet('Settings',
       '<div class="sheet-body">' +
       '<label class="field"><span>Hunter name</span><input class="input" id="setName" maxlength="40" value="' + esc(st.name) + '" autocomplete="off"></label>' +
-      '<label class="field"><span>Bodyweight (kg)</span><input class="input" id="setBw" type="text" inputmode="decimal" value="' + esc(st.bodyweight) + '"></label>' +
-      '<p class="sub">Bodyweight is added to the load of exercises that count bodyweight.</p>' +
+      '<div class="grid2"><label class="field"><span>Height (cm)</span><input class="input" id="setHeight" inputmode="decimal" value="' + esc(p.height) + '"></label>' +
+      '<label class="field"><span>Age</span><input class="input" id="setAge" inputmode="numeric" value="' + esc(p.age) + '"></label></div>' +
+      '<label class="field"><span>Sex</span><select class="input" id="setSex"><option value="male"' + (p.sex === 'male' ? ' selected' : '') + '>Male</option><option value="female"' + (p.sex === 'female' ? ' selected' : '') + '>Female</option></select></label>' +
+      '<p class="sub">Used for your calorie target. Your weight comes from the daily weigh-in.</p>' +
+      '<button class="btn small" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
       '<h3 class="sec-title left small">[ BACKUP ]</h3>' +
       '<div class="row"><button class="btn small" data-action="show-backup">Show backup JSON</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
       '<div id="backupBox"></div>' +
@@ -645,17 +917,37 @@
   function backupJson() { return JSON.stringify(state, null, 1); }
 
   /* ================= events ================= */
-  const VIEWS = { home: viewHome, log: viewLog, quests: viewQuests, stats: viewStats, history: viewHistory };
+  const VIEWS = { home: viewHome, plan: viewPlan, food: viewFood, log: viewLog, quests: viewQuests, stats: viewStats, history: viewHistory };
 
   document.addEventListener('click', (e) => {
     if (e.target === sheetEl) { closeSheet(); render(); return; }
     const tabBtn = e.target.closest('[data-tab]');
-    if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
+    if (tabBtn) { if (!sheetEl.hidden) closeSheet(); setTab(tabBtn.dataset.tab); return; }
     const el = e.target.closest('[data-action]');
     if (!el || el.disabled) return;
     const act = el.dataset.action;
     const t = today();
     switch (act) {
+      case 'setup': {
+        const kg = C.num(($('#suKg').value || '').replace(',', '.'));
+        const h = C.num(($('#suHeight').value || '').replace(',', '.'));
+        const age = C.num($('#suAge').value);
+        if (!(kg >= 20 && kg <= 400)) { toast('Enter your weight in kg'); $('#suKg').focus(); return; }
+        if (!(h >= 120 && h <= 230)) { toast('Enter your height in cm'); $('#suHeight').focus(); return; }
+        if (!(age >= 13 && age <= 100)) { toast('Enter your age'); $('#suAge').focus(); return; }
+        mutate(() => {
+          const s = state.settings;
+          const nm = $('#suName').value.trim().slice(0, 40);
+          if (nm) s.name = nm;
+          s.profile = { height: C.round(h, 1), age: Math.round(age), sex: $('#suSex').value === 'female' ? 'female' : 'male', done: true };
+          s.plan.mode = $('#suMode').value === 'home' ? 'home' : 'gym';
+          s.plan.phase = C.PHASES[$('#suPhase').value] ? $('#suPhase').value : 'cut';
+          s.plan.start = t;
+          C.setWeight(state, t, kg);
+        });
+        toast('The plan begins. Week 1.');
+        break;
+      }
       case 'quick': {
         const part = el.dataset.part;
         const q = state.sessions['quick-' + t];
@@ -666,6 +958,65 @@
         if (nb) { nb.classList.add('pop'); nb.focus({ preventScroll: true }); }
         break;
       }
+      case 'start-plan': startPlan(el.dataset.day); break;
+      case 'go-log': setTab('log'); break;
+      case 'food': {
+        const id = el.dataset.id;
+        mutate(() => C.toggleFood(state, t, id, targets()));
+        const nb = $('[data-action="food"][data-id="' + id + '"]');
+        if (nb) nb.focus({ preventScroll: true });
+        break;
+      }
+      case 'open-food': openFoodSheet(); break;
+      case 'add-food': {
+        const kcal = C.num($('#fKcal').value), p = C.num($('#fP').value);
+        if (!kcal && !p) { toast('Enter calories or protein'); $('#fKcal').focus(); return; }
+        const name = $('#fName').value;
+        closeSheet();
+        mutate(() => C.addFood(state, t, { name, kcal, p }, targets()));
+        toast('Added · ' + Math.round(kcal) + ' kcal');
+        break;
+      }
+      case 'food-del': mutate(() => C.removeFood(state, t, el.dataset.id)); break;
+      case 'weigh': {
+        const kg = C.num(($('#wKg').value || '').replace(',', '.'));
+        if (!(kg >= 20 && kg <= 400)) { toast('Enter your weight in kg'); $('#wKg').focus(); return; }
+        mutate(() => C.setWeight(state, t, kg));
+        toast('Weight logged · ' + C.round(kg, 1) + ' kg');
+        break;
+      }
+      case 'phase':
+        mutate(() => { state.settings.plan.phase = el.dataset.phase; });
+        toast(C.PHASES[el.dataset.phase].label + ' · ' + fmtK(targets().kcal) + ' kcal');
+        break;
+      case 'mode':
+        mutate(() => { state.settings.plan.mode = el.dataset.mode; });
+        toast(el.dataset.mode === 'gym' ? 'Gym plan loaded' : 'Home plan loaded');
+        break;
+      case 'apply-adjust':
+        mutate(() => {
+          const p = state.settings.plan;
+          p.kcalAdjust = Math.max(-1500, Math.min(1500, (p.kcalAdjust || 0) + Number(el.dataset.delta)));
+          p.adjustedAt = t;
+        });
+        toast('Target now ' + fmtK(targets().kcal) + ' kcal');
+        break;
+      case 'reset-adjust':
+        mutate(() => { state.settings.plan.kcalAdjust = 0; state.settings.plan.adjustedAt = null; });
+        break;
+      case 'restart-plan':
+        state.settings.plan.start = t; save(); closeSheet(); render(); toast('Week 1 starts today');
+        break;
+      case 'recipe': ui.recipe[el.dataset.id] = !ui.recipe[el.dataset.id]; render(); { const b = $('[data-action="recipe"][data-id="' + el.dataset.id + '"]'); if (b) b.focus({ preventScroll: true }); } break;
+      case 'shop': {
+        const s = loadShop();
+        const k = el.dataset.key;
+        s.done = s.done.includes(k) ? s.done.filter((x) => x !== k) : s.done.concat(k);
+        saveShop(s); render();
+        const b = $('[data-action="shop"][data-key="' + CSS.escape(k) + '"]'); if (b) b.focus({ preventScroll: true });
+        break;
+      }
+      case 'shop-reset': saveShop({ week: C.weekStart(t), done: [] }); render(); break;
       case 'open-picker': openPicker(); break;
       case 'close-sheet': closeSheet(); render(); break;
       case 'filter':
@@ -796,17 +1147,21 @@
     } else if (el.id === 'setName') {
       const v = el.value.trim().slice(0, 40);
       if (v) { state.settings.name = v; save(); }
-    } else if (el.id === 'setBw') {
+    } else if (el.id === 'setHeight') {
       const v = C.num(el.value.replace(',', '.'));
-      if (v >= 20 && v <= 400) { state.settings.bodyweight = C.round(v, 1); save(); }
+      if (v >= 120 && v <= 230) { state.settings.profile.height = C.round(v, 1); save(); }
+    } else if (el.id === 'setAge') {
+      const v = C.num(el.value);
+      if (v >= 13 && v <= 100) { state.settings.profile.age = Math.round(v); save(); }
     } else if (el.id === 'restoreTxt') {
       ui.confirmRestore = false;
       const b = $('[data-action="restore"]'); if (b) b.textContent = 'Restore from JSON';
     }
   });
 
-  // date change: refresh "Last" lines once the picker closes (not while typing)
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'setSex') { state.settings.profile.sex = e.target.value === 'female' ? 'female' : 'male'; save(); return; }
+    // date change: refresh "Last" lines once the picker closes (not while typing)
     if (e.target.dataset && e.target.dataset.field === 'date' && tab === 'log') {
       const list = $('#exList');
       if (list) list.innerHTML = draft.exercises.map(exCard).join('');
@@ -814,6 +1169,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.id === 'wKg') { e.preventDefault(); $('[data-action="weigh"]').click(); return; }
     if (e.key !== 'Escape') return;
     if (!modalEl.hidden) nextModal();
     else if (!sheetEl.hidden) { closeSheet(); render(); }

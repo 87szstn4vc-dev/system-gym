@@ -44,9 +44,9 @@
     { min: 1, title: 'Awakened' }
   ];
 
+  // Manual daily quests. Protein, calories, the day's mission and the weigh-in are automatic.
   const DEFAULT_QUESTS = [
     { id: 'q-warmup', label: 'Warm-up / mobility 10 min' },
-    { id: 'q-protein', label: 'Hit protein target' },
     { id: 'q-steps', label: 'Walk 8,000 steps' },
     { id: 'q-sleep', label: 'Sleep 7+ hours' }
   ];
@@ -75,7 +75,23 @@
     L('cable-crunch', 'Cable Crunch', 'core'), L('russian-twist', 'Russian Twist', 'core'),
     L('run', 'Running', 'cardio'), L('cycle', 'Cycling', 'cardio'), L('row-erg', 'Rowing Machine', 'cardio'),
     L('incline-walk', 'Incline Walk', 'cardio'), L('stairs', 'Stair Climber', 'cardio'),
-    L('swim', 'Swimming', 'cardio'), L('jump-rope', 'Jump Rope', 'cardio')
+    L('swim', 'Swimming', 'cardio'), L('jump-rope', 'Jump Rope', 'cardio'),
+    // extra gym moves used by the plan
+    L('incline-db-curl', 'Incline Dumbbell Curl', 'arms'), L('oh-tri-ext', 'Overhead Triceps Extension', 'arms'),
+    // home moves used by the plan (bw = load is bodyweight + backpack/added kg)
+    L('table-row', 'Table Row (inverted row)', 'back', true), L('pike-push-up', 'Pike Push-up', 'shoulders', true),
+    L('elevated-pike', 'Pike Push-up, feet raised', 'shoulders', true), L('band-pull-apart', 'Band Pull-apart', 'shoulders'),
+    L('band-face-pull', 'Band Face Pull', 'shoulders'), L('yt-raise', 'Y-T Raise (lying face down)', 'shoulders'),
+    L('diamond-push-up', 'Diamond Push-up', 'arms', true), L('close-grip-push-up', 'Close-grip Push-up', 'arms', true),
+    L('chair-dips', 'Chair Dips', 'arms', true), L('backpack-curl', 'Backpack Curl', 'arms'),
+    L('backpack-hammer', 'Backpack Hammer Curl', 'arms'), L('band-curl', 'Band Curl', 'arms'),
+    L('band-oh-ext', 'Band Overhead Triceps Extension', 'arms'),
+    L('backpack-squat', 'Backpack Squat', 'legs', true), L('bulgarian', 'Bulgarian Split Squat', 'legs', true),
+    L('sl-rdl', 'Single-leg Romanian Deadlift', 'legs', true), L('reverse-lunge', 'Reverse Lunge', 'legs', true),
+    L('sl-glute-bridge', 'Single-leg Glute Bridge', 'legs', true), L('sl-calf-raise', 'Single-leg Calf Raise', 'legs', true),
+    L('couch-hip-thrust', 'Hip Thrust (back on couch)', 'legs', true), L('step-up', 'Step-up', 'legs', true),
+    L('nordic', 'Nordic Curl (lowering)', 'legs', true),
+    L('lying-leg-raise', 'Lying Leg Raise', 'core', true), L('dead-bug', 'Dead Bug', 'core', true)
   ];
 
   /* ---------- small helpers ---------- */
@@ -202,10 +218,16 @@
 
   /* ---------- state ---------- */
   function defaultSettings() {
-    return { name: 'Hunter', bodyweight: 75, quests: DEFAULT_QUESTS.map((q) => ({ id: q.id, label: q.label })), customExercises: [] };
+    return {
+      name: 'Hunter', bodyweight: 75,
+      quests: DEFAULT_QUESTS.map((q) => ({ id: q.id, label: q.label })), customExercises: [],
+      // generic defaults: the user's own stats are entered in the app and stay on the device
+      profile: { height: 175, age: 30, sex: 'male', done: false },
+      plan: { mode: 'gym', phase: 'cut', start: null, kcalAdjust: 0, adjustedAt: null }
+    };
   }
   function emptyState() {
-    return { version: 1, sessions: {}, qlog: {}, settings: defaultSettings() };
+    return { version: 1, sessions: {}, qlog: {}, food: {}, weights: {}, settings: defaultSettings() };
   }
   const str = (x, max) => String(x == null ? '' : x).trim().slice(0, max || 80);
 
@@ -230,7 +252,9 @@
       return { id: 'quick-' + ses.date, date: ses.date, quick: true, parts, rest, createdAt };
     }
     const exercises = (Array.isArray(ses.exercises) ? ses.exercises : []).map(normalizeExercise).filter(Boolean);
-    return { id: str(ses.id || id, 60) || uid('s'), date: ses.date, name: str(ses.name, 60), exercises, createdAt };
+    const out = { id: str(ses.id || id, 60) || uid('s'), date: ses.date, name: str(ses.name, 60), exercises, createdAt };
+    if (PLAN_WEEK.includes(ses.planDay)) out.planDay = ses.planDay;
+    return out;
   }
   /** Validate and clean arbitrary JSON into a state. Throws on garbage. */
   function normalizeState(raw) {
@@ -260,6 +284,43 @@
         .filter((q) => q && str(q.label))
         .slice(0, 12)
         .map((q) => ({ id: str(q.id, 60) || uid('q'), label: str(q.label, 80) }));
+    }
+    if (s.settings.quests.length > 1) {
+      // migrate: protein is an automatic quest now
+      s.settings.quests = s.settings.quests.filter((q) => !(q.id === 'q-protein' && q.label === 'Hit protein target'));
+    }
+    if (!s.settings.quests.length) s.settings.quests = defaultSettings().quests;
+    const pr = rs.profile || {};
+    const h = num(pr.height), age = num(pr.age);
+    if (h >= 120 && h <= 230) s.settings.profile.height = round(h, 1);
+    if (age >= 13 && age <= 100) s.settings.profile.age = Math.round(age);
+    if (pr.sex === 'female' || pr.sex === 'male') s.settings.profile.sex = pr.sex;
+    s.settings.profile.done = !!pr.done;
+    const pl = rs.plan || {};
+    if (pl.mode === 'gym' || pl.mode === 'home') s.settings.plan.mode = pl.mode;
+    if (PHASES[pl.phase]) s.settings.plan.phase = pl.phase;
+    if (isValidKey(pl.start)) s.settings.plan.start = pl.start;
+    if (isValidKey(pl.adjustedAt)) s.settings.plan.adjustedAt = pl.adjustedAt;
+    const adj = Math.round(Number(pl.kcalAdjust) || 0);
+    s.settings.plan.kcalAdjust = Math.max(-1500, Math.min(1500, adj));
+    if (raw.weights && typeof raw.weights === 'object') {
+      for (const k of Object.keys(raw.weights)) {
+        const kg = num(raw.weights[k]);
+        if (isValidKey(k) && kg >= 20 && kg <= 400) s.weights[k] = round(kg, 1);
+      }
+    }
+    if (raw.food && typeof raw.food === 'object') {
+      for (const k of Object.keys(raw.food)) {
+        const f = raw.food[k];
+        if (!isValidKey(k) || !f || typeof f !== 'object') continue;
+        const done = [...new Set((Array.isArray(f.done) ? f.done : []).filter((id) => foodItem(id)))];
+        const extra = (Array.isArray(f.extra) ? f.extra : []).filter((e) => e && (num(e.kcal) || num(e.p)))
+          .map((e) => ({ id: str(e.id, 40) || uid('f'), name: str(e.name, 60) || 'Food', kcal: Math.min(5000, Math.round(num(e.kcal))), p: Math.min(500, Math.round(num(e.p))) }));
+        if (!done.length && !extra.length) continue;
+        const o = { done, extra };
+        if (f.target && num(f.target.kcal)) o.target = { kcal: Math.round(num(f.target.kcal)), p: Math.round(num(f.target.p)) };
+        s.food[k] = o;
+      }
     }
     if (Array.isArray(rs.customExercises)) {
       s.settings.customExercises = rs.customExercises
@@ -321,13 +382,15 @@
       .map((ex) => Object.assign(ex, { sets: validSets(ex) }))
       .filter((ex) => ex.sets.length);
     if (!exercises.length) return null;
-    return {
+    const out = {
       id: draft.id || uid('s'),
       date: draft.date,
       name: str(draft.name, 60),
       exercises,
       createdAt: createdAt || Date.now()
     };
+    if (PLAN_WEEK.includes(draft.planDay)) out.planDay = draft.planDay;
+    return out;
   }
 
   function sortedSessions(state) {
@@ -348,11 +411,11 @@
   }
 
   function weeklyQuests(w) {
-    w = w || { days: 0, parts: 0, prs: 0 };
+    w = w || { days: 0, weighs: 0, prs: 0 };
     const list = [
-      { id: 'w-days', label: 'Train on 3 days', progress: Math.min(w.days, 3), target: 3 },
-      { id: 'w-parts', label: 'Hit 5 different body parts', progress: Math.min(w.parts, 5), target: 5 },
-      { id: 'w-pr', label: 'Set 1 new record', progress: Math.min(w.prs, 1), target: 1 }
+      { id: 'w-days', label: 'Train on 4 days', progress: Math.min(w.days || 0, 4), target: 4 },
+      { id: 'w-weigh', label: 'Weigh in on 5 days', progress: Math.min(w.weighs || 0, 5), target: 5 },
+      { id: 'w-pr', label: 'Set 1 new record', progress: Math.min(w.prs || 0, 1), target: 1 }
     ];
     list.forEach((q) => { q.done = q.progress >= q.target; });
     const doneCount = list.filter((q) => q.done).length;
@@ -360,10 +423,6 @@
     return { list, doneCount, allDone, xp: doneCount * XP.weeklyQuest + (allDone ? XP.weeklyAll : 0) };
   }
 
-  function dailyQuestXP(q) {
-    if (!q || !q.done || !q.done.length) return 0;
-    return q.done.length * XP.dailyQuest + (q.total > 0 && q.done.length >= q.total ? XP.dailyAll : 0);
-  }
 
   /** Derive everything (XP, PRs, streak, stats) from the raw state. */
   function analyze(state, today) {
@@ -428,14 +487,17 @@
     }
     totals.prs = prs.length;
 
-    // daily quests
+    // daily quests (manual + automatic)
     let xpDaily = 0;
-    for (const k of Object.keys(state.qlog || {})) {
-      const q = state.qlog[k];
-      const xp = dailyQuestXP(q);
-      xpDaily += xp;
-      totals.dailyDone += (q.done || []).length;
-      day(k).xp += xp;
+    const daily = {};
+    const qDates = new Set(Object.keys(state.qlog || {}).concat(Object.keys(state.food || {}), Object.keys(state.weights || {}), Object.keys(days)));
+    for (const k of qDates) {
+      const st = dailyStatus(state, k, days);
+      daily[k] = st;
+      if (!st.xp) continue;
+      xpDaily += st.xp;
+      totals.dailyDone += st.doneCount;
+      day(k).xp += st.xp;
     }
 
     // training / active days
@@ -446,13 +508,14 @@
 
     // weekly quests
     const weeks = {};
-    const wk = (k) => weeks[k] || (weeks[k] = { start: k, days: 0, partSet: new Set(), prs: 0 });
+    const wk = (k) => weeks[k] || (weeks[k] = { start: k, days: 0, partSet: new Set(), prs: 0, weighs: 0 });
     for (const k of trainingDays) {
       const w = wk(weekStart(k));
       w.days++;
       days[k].parts.forEach((p) => w.partSet.add(p));
     }
     for (const pr of prs) wk(weekStart(pr.date)).prs++;
+    for (const k of Object.keys(state.weights || {})) wk(weekStart(k)).weighs++;
     let xpWeekly = 0;
     for (const k of Object.keys(weeks)) {
       const w = weeks[k];
@@ -488,11 +551,12 @@
 
     const totalXP = xpTraining + xpDaily + xpWeekly;
     const lv = levelInfo(totalXP);
-    const thisWeek = weeks[weekStart(today)] || { start: weekStart(today), days: 0, parts: 0, prs: 0, partSet: new Set() };
+    const thisWeek = weeks[weekStart(today)] || { start: weekStart(today), days: 0, parts: 0, prs: 0, weighs: 0, partSet: new Set() };
     if (!thisWeek.quests) thisWeek.quests = weeklyQuests(thisWeek);
 
     return {
-      today, days, sessions, prs, best, exHistory, partLast, weeks, thisWeek,
+      today, days, daily, sessions, prs, best, exHistory, partLast, weeks, thisWeek,
+      todayQuests: daily[today] || dailyStatus(state, today, days),
       trainingDays, activeDays, totals,
       xp: { total: totalXP, training: xpTraining, daily: xpDaily, weekly: xpWeekly },
       level: lv, rank: rankFor(lv.level), title: titleFor(lv.level),
@@ -525,7 +589,9 @@
     const wb = (before.weeks[wk] && before.weeks[wk].quests) || weeklyQuests();
     const wa = (after.weeks[wk] && after.weeks[wk].quests) || weeklyQuests();
     const newWeekly = wa.list.filter((q) => q.done && !wb.list.find((b) => b.id === q.id).done);
+    const db = before.daily[ses.date], da = after.daily[ses.date];
     return {
+      dailyXP: (da ? da.xp : 0) - (db ? db.xp : 0),
       xp: info.xp,
       prs: info.prs,
       weekly: newWeekly,
@@ -557,12 +623,331 @@
     return w + '×' + Math.floor(num(s.reps));
   }
 
+  /* ---------- the goal plan: training ---------- */
+  // Mon..Sun. ua/la/ub/lb = training, x = optional arms + delts, walk/rest = recovery.
+  const PLAN_WEEK = ['ua', 'la', 'walk', 'ub', 'lb', 'x', 'rest'];
+  const TRAIN_KEYS = ['ua', 'la', 'ub', 'lb'];
+  const T = (id, sets, lo, hi, side) => ({ id, sets, lo, hi: hi == null ? lo : hi, side: side || '' });
+  const PLAN = {
+    gym: {
+      ua: { name: 'Upper A', focus: 'Chest + back', ex: [T('bench', 4, 6, 8), T('bb-row', 4, 8, 10), T('incline-db', 3, 8, 12), T('lat-pulldown', 3, 10, 12), T('lateral-raise', 3, 12, 20), T('pushdown', 3, 10, 15), T('db-curl', 3, 10, 15)] },
+      la: { name: 'Lower A', focus: 'Squat + core', ex: [T('squat', 4, 6, 8), T('rdl', 3, 8, 10), T('leg-press', 3, 10, 12), T('leg-curl', 3, 10, 15), T('calf-raise', 3, 12, 15), T('hanging-leg-raise', 3, 10, 15)] },
+      ub: { name: 'Upper B', focus: 'Shoulders + back', ex: [T('ohp', 4, 6, 8), T('pull-up', 4, 6, 10), T('dips', 3, 8, 12), T('seated-row', 3, 10, 12), T('lateral-raise', 4, 12, 20), T('face-pull', 3, 15, 20), T('hammer-curl', 3, 10, 12), T('skull-crusher', 3, 10, 12)] },
+      lb: { name: 'Lower B', focus: 'Hinge + core', ex: [T('deadlift', 3, 5), T('lunge', 3, 10, 10, 'leg'), T('leg-ext', 3, 12, 15), T('leg-curl', 3, 12, 15), T('calf-raise', 3, 15), T('cable-crunch', 3, 12, 15)] },
+      x: { name: 'Arms + delts', focus: 'Optional, only if you recover well', ex: [T('lateral-raise', 4, 15, 20), T('incline-db-curl', 3, 10, 12), T('oh-tri-ext', 3, 10, 15), T('reverse-fly', 3, 15, 20), T('push-up', 2, 'max')] }
+    },
+    home: {
+      ua: { name: 'Upper A', focus: 'Chest + back', ex: [T('push-up', 4, 8, 20), T('table-row', 4, 8, 15), T('pike-push-up', 3, 6, 12), T('band-pull-apart', 3, 15, 20), T('lateral-raise', 3, 15, 25), T('diamond-push-up', 3, 8, 15), T('backpack-curl', 3, 10, 15)] },
+      la: { name: 'Lower A', focus: 'Squat + core', ex: [T('backpack-squat', 4, 12, 20), T('sl-rdl', 3, 10, 12, 'leg'), T('reverse-lunge', 3, 10, 12, 'leg'), T('sl-glute-bridge', 3, 12, 15, 'leg'), T('sl-calf-raise', 3, 15, 20), T('lying-leg-raise', 3, 12, 15)] },
+      ub: { name: 'Upper B', focus: 'Shoulders + back', ex: [T('elevated-pike', 4, 5, 10), T('pull-up', 4, 'max'), T('chair-dips', 3, 8, 15), T('table-row', 3, 8, 12), T('lateral-raise', 4, 15, 25), T('band-face-pull', 3, 15), T('backpack-hammer', 3, 10, 15), T('close-grip-push-up', 3, 'max')] },
+      lb: { name: 'Lower B', focus: 'Hinge + core', ex: [T('bulgarian', 4, 8, 12, 'leg'), T('couch-hip-thrust', 3, 12, 20), T('step-up', 3, 10, 10, 'leg'), T('nordic', 3, 4, 6), T('calf-raise', 3, 20), T('dead-bug', 3, 10, 12, 'side')] },
+      x: { name: 'Arms + delts', focus: 'Optional, only if you recover well', ex: [T('lateral-raise', 4, 20), T('band-curl', 3, 15), T('band-oh-ext', 3, 15), T('yt-raise', 3, 12), T('push-up', 3, 'max')] }
+    }
+  };
+  const REST_DAYS = {
+    walk: { name: 'Walk + recover', focus: 'A 20–30 min walk or easy bike ride' },
+    rest: { name: 'Rest day', focus: 'Recover. Food, steps and sleep still count.' }
+  };
+  const MODE_NOTE = {
+    gym: 'Full gym: barbells, dumbbells, cables and machines.',
+    home: 'Bodyweight, a backpack loaded with books or water bottles, and a resistance band. A doorway pull-up bar helps a lot; without one, do rows under a sturdy table.'
+  };
+
+  function targetText(t) {
+    const reps = t.lo === 'max' ? 'max' : t.lo === t.hi ? String(t.lo) : t.lo + '–' + t.hi;
+    return t.sets + ' × ' + reps + (t.side ? ' / ' + t.side : '');
+  }
+  function planDayKey(date) {
+    return PLAN_WEEK[(parseKey(date).getDay() + 6) % 7];
+  }
+  /** What the plan says for a date: training day, optional day or recovery. */
+  function planDay(state, date) {
+    const key = planDayKey(date);
+    const mode = state.settings.plan.mode;
+    const day = PLAN[mode][key];
+    if (day) return { key, mode, training: TRAIN_KEYS.includes(key), optional: key === 'x', name: day.name, focus: day.focus, ex: day.ex };
+    return { key, mode, training: false, optional: false, recovery: true, name: REST_DAYS[key].name, focus: REST_DAYS[key].focus, ex: [] };
+  }
+
+  /** Sets to pre-fill for one planned exercise: last session, with +weight when the top of the range was hit. */
+  function prescribe(state, t, mode, beforeDate) {
+    const def = findExercise(state, t.id) || { id: t.id, name: t.id, part: 'chest' };
+    const last = lastPerformance(state, t.id, beforeDate);
+    const blank = () => ({ kg: '', reps: '' });
+    if (!last) return { def, sets: Array.from({ length: t.sets }, blank), hint: '', last: null };
+    const ls = last.sets;
+    const sets = Array.from({ length: t.sets }, (_, i) => {
+      const s = ls[Math.min(i, ls.length - 1)];
+      return { kg: num(s.kg) ? String(num(s.kg)) : '', reps: num(s.reps) ? String(Math.floor(num(s.reps))) : '' };
+    });
+    let hint = '';
+    const hitTop = t.lo !== 'max' && ls.length >= t.sets && ls.slice(0, t.sets).every((s) => num(s.reps) >= t.hi);
+    if (hitTop) {
+      if (mode === 'gym' && !def.bw) {
+        const inc = num(ls[0].kg) < 20 ? 1 : 2.5;
+        sets.forEach((s) => { s.kg = String(round(num(s.kg) + inc, 2)); s.reps = String(t.lo); });
+        hint = '+' + inc + ' kg: you hit ' + t.hi + ' reps on every set last time';
+      } else {
+        hint = 'You hit ' + t.hi + ' reps on every set last time. Make it harder: more backpack weight, slower lowering or a harder version.';
+      }
+    }
+    return { def, sets, hint, last };
+  }
+
+  /** Build a Log draft for a plan day. */
+  function planDraft(state, date, key) {
+    const mode = state.settings.plan.mode;
+    const day = PLAN[mode][key];
+    if (!day) return null;
+    return {
+      date, name: day.name, planDay: key,
+      exercises: day.ex.map((t) => {
+        const p = prescribe(state, t, mode, date);
+        const ex = { k: uid('k'), id: p.def.id, name: p.def.name, part: p.def.part, sets: p.sets, target: { sets: t.sets, lo: t.lo, hi: t.hi, side: t.side }, hint: p.hint };
+        if (p.def.bw) ex.bw = true;
+        return ex;
+      })
+    };
+  }
+
+  /* ---------- the goal plan: food ---------- */
+  const PHASES = {
+    cut: { label: 'Cut', check: 'Belly, no ab outline', rate: 'Lose 0.5–1% of body weight a week', blocks: 0 },
+    recomp: { label: 'Recomp', check: 'Flat stomach, abs faint', rate: 'Hold your weight; waist down, lifts up', blocks: 1 },
+    gain: { label: 'Lean gain', check: 'Abs clearly visible', rate: 'Gain 0.25–0.5% of body weight a week', blocks: 3 }
+  };
+  const ACTIVITY = 1.55; // training 4–5 days a week
+  const I = (name, qty, unit, aisle, note) => ({ name, qty, unit, aisle, note: note || '' });
+  const MEALS = [
+    { id: 'm1', name: 'Breakfast', title: 'Protein oats + eggs', kcal: 665, p: 47, mins: 10,
+      ing: [I('Rolled oats', 80, 'g', 'Grains & bread'), I('Whey protein', 30, 'g', 'Protein', '1 scoop'), I('Banana', 1, 'pcs', 'Fruit & veg'), I('Eggs', 2, 'pcs', 'Dairy & eggs'), I('Water', 250, 'ml', '')],
+      steps: ['Put the oats, 250 ml water and a pinch of salt in a pot (or a large microwave bowl).', 'Simmer 3–4 minutes, stirring (microwave: 2 minutes, stir halfway).', 'Take it off the heat, then stir in the whey. Whey added while boiling goes lumpy; add a splash of water if it gets thick.', 'Slice the banana on top.', 'Boil the eggs 7 minutes for soft or 9 for hard, or fry them in a non-stick pan.'],
+      prep: 'On Sunday, weigh the oats and whey for the week into jars.' },
+    { id: 'm2', name: 'Lunch', title: 'Chicken, rice + veg', kcal: 795, p: 71, mins: 25,
+      ing: [I('Chicken breast', 270, 'g', 'Protein', 'raw, ≈200 g cooked'), I('Rice', 85, 'g', 'Grains & bread', 'dry, ≈250 g cooked'), I('Mixed vegetables', 150, 'g', 'Fruit & veg', 'broccoli, peppers or a frozen mix'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), I('Garlic powder, paprika, salt, pepper', null, '', 'Pantry')],
+      steps: ['Rinse the rice. Bring it to the boil with 170 ml water, put the lid on and cook 12 minutes on the lowest heat. Rest 5 minutes with the lid on.', 'Cut the chicken into strips and season with garlic powder, paprika, salt and pepper.', 'Heat the oil in a frying pan on medium-high. Cook the chicken 6–8 minutes, turning, until no pink is left inside.', 'Add the vegetables for the last 3–4 minutes with a splash of water.', 'Serve over the rice.'],
+      prep: 'Cook 3–4 portions at once and keep them in boxes in the fridge for up to 3 days.' },
+    { id: 'm3', name: 'Snack', title: 'Greek yogurt bowl', kcal: 310, p: 30, mins: 2,
+      ing: [I('Greek yogurt 0%', 250, 'g', 'Dairy & eggs'), I('Berries', 100, 'g', 'Fruit & veg', 'frozen is fine'), I('Almonds', 20, 'g', 'Pantry')],
+      steps: ['Spoon the yogurt into a bowl.', 'Add the berries. Thaw frozen ones in the fridge overnight, or eat them half-frozen.', 'Top with the almonds.'],
+      prep: 'No cooking. Works well after training or in the evening.' },
+    { id: 'm4', name: 'Dinner', title: 'Salmon, potatoes + salad', kcal: 715, p: 43, mins: 40,
+      ing: [I('Salmon fillet', 180, 'g', 'Protein', 'raw'), I('Potatoes', 300, 'g', 'Fruit & veg'), I('Salad leaves, cucumber, tomato', 100, 'g', 'Fruit & veg'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), I('Lemon', 0.5, 'pcs', 'Fruit & veg'), I('Salt, pepper', null, '', '')],
+      steps: ['Heat the oven to 200 °C (air fryer: 190 °C).', 'Cut the potatoes into chunks, toss with half the oil and some salt, and roast 30–35 minutes.', 'For the last 12–15 minutes, add the salmon to the tray skin-side down, seasoned with salt, pepper and a squeeze of lemon. It is done when it flakes easily.', 'Dress the salad with the rest of the oil and lemon.'],
+      prep: 'Roast a big tray of potatoes twice a week; they reheat well.' }
+  ];
+  const BLOCKS = [
+    { id: 'b1', name: 'Add-on', title: 'Toast + 2 eggs', kcal: 300, p: 18, mins: 5,
+      ing: [I('Wholegrain bread', 2, 'slices', 'Grains & bread'), I('Eggs', 2, 'pcs', 'Dairy & eggs')],
+      steps: ['Toast the bread.', 'Scramble the eggs in a non-stick pan on medium heat, about 2 minutes, stirring.'], prep: '' },
+    { id: 'b2', name: 'Add-on', title: 'Banana oat shake', kcal: 320, p: 14, mins: 3,
+      ing: [I('Milk (semi-skimmed)', 300, 'ml', 'Dairy & eggs'), I('Banana', 1, 'pcs', 'Fruit & veg'), I('Rolled oats', 20, 'g', 'Grains & bread')],
+      steps: ['Put everything in a blender and blend for 30 seconds.'], prep: '' },
+    { id: 'b3', name: 'Add-on', title: 'Peanut butter rice cakes', kcal: 290, p: 10, mins: 2,
+      ing: [I('Rice cakes', 3, 'pcs', 'Grains & bread'), I('Peanut butter', 30, 'g', 'Pantry', '2 tbsp')],
+      steps: ['Spread the peanut butter over the rice cakes.'], prep: '' }
+  ];
+  const AISLES = ['Protein', 'Dairy & eggs', 'Fruit & veg', 'Grains & bread', 'Pantry'];
+  const KITCHEN = [
+    { name: 'Kitchen scale', why: 'The most important tool. Weigh your food for the first few weeks until you can judge portions by eye.' },
+    { name: 'Pot with a lid', why: 'Rice, oats and boiled eggs.' },
+    { name: 'Non-stick frying pan', why: 'Chicken, vegetables and scrambled eggs.' },
+    { name: 'Oven tray or air fryer', why: 'Roast potatoes and salmon.' },
+    { name: 'Food boxes (4–6)', why: 'Cook lunch for 3 days at once.' },
+    { name: 'Tablespoon', why: '1 tbsp of oil ≈ 10 ml. Oil is easy to overpour and adds up fast.' },
+    { name: 'Blender', why: 'Only for the banana oat shake (lean gain).', phase: 'gain' }
+  ];
+  const SWAPS = [
+    ['270 g raw chicken breast', '270 g turkey, lean beef (5% fat) or white fish; or 300 g firm tofu'],
+    ['180 g salmon', '200 g chicken thigh, or 4 eggs + 100 g egg whites'],
+    ['85 g dry rice', '300 g potatoes, 70 g dry pasta or noodles, or 2 wraps'],
+    ['80 g oats', '3 slices wholegrain bread, or 80 g muesli without added sugar'],
+    ['250 g Greek yogurt 0%', '250 g skyr or cottage cheese, or 1 whey scoop + 200 ml milk'],
+    ['10 ml olive oil', '15 g butter, 50 g avocado or 15 g nuts']
+  ];
+
+  const round5 = (n) => Math.round(n / 5) * 5;
+  const round50 = (n) => Math.round(n / 50) * 50;
+  function bmr(profile, kg) {
+    return 10 * kg + 6.25 * profile.height - 5 * profile.age + (profile.sex === 'female' ? -161 : 5);
+  }
+  function weightAvg(state, from, to) {
+    const vals = Object.keys(state.weights || {}).filter((k) => k >= from && k <= to).map((k) => state.weights[k]);
+    return vals.length ? { avg: vals.reduce((a, b) => a + b, 0) / vals.length, n: vals.length } : null;
+  }
+  /** Weekly averages and rates of change (kg / week) from the weigh-ins. */
+  function weightTrend(state, today) {
+    const keys = Object.keys(state.weights || {}).filter((k) => k <= today).sort();
+    const w0 = weightAvg(state, addDays(today, -6), today);
+    const w1 = weightAvg(state, addDays(today, -13), addDays(today, -7));
+    const w2 = weightAvg(state, addDays(today, -20), addDays(today, -14));
+    const ok = (w) => w && w.n >= 3;
+    const latest = keys.length ? { date: keys[keys.length - 1], kg: state.weights[keys[keys.length - 1]] } : null;
+    return {
+      latest,
+      current: w0 ? round(w0.avg, 1) : latest ? latest.kg : null,
+      rate1: ok(w0) && ok(w1) ? round(w0.avg - w1.avg, 2) : null,
+      rate2: ok(w1) && ok(w2) ? round(w1.avg - w2.avg, 2) : null,
+      entries: keys.map((k) => ({ date: k, kg: state.weights[k] }))
+    };
+  }
+  function currentWeight(state, today) {
+    const t = weightTrend(state, today);
+    return t.current || state.settings.bodyweight;
+  }
+  /** Calorie and macro targets for today, from profile, weight, phase and manual adjustments. */
+  function dietTargets(state, today) {
+    const s = state.settings;
+    const kg = currentWeight(state, today);
+    const maint = round50(bmr(s.profile, kg) * ACTIVITY);
+    const ph = PHASES[s.plan.phase] ? s.plan.phase : 'cut';
+    const base = ph === 'gain' ? maint * 1.13 : maint + (ph === 'cut' ? -400 : -100);
+    const kcal = round50(base + (s.plan.kcalAdjust || 0));
+    const protein = round5(2.2 * kg);
+    const fat = round5((kcal * 0.27) / 9);
+    const carbs = Math.max(0, round5((kcal - protein * 4 - fat * 9) / 4));
+    return { kg, maint, kcal, protein, fat, carbs, phase: ph, blocks: PHASES[ph].blocks, lo: kcal - 150, hi: kcal + 150 };
+  }
+  /** Meals of the plan for a phase (4 meals + add-on blocks). */
+  function planMeals(phase) {
+    return MEALS.concat(BLOCKS.slice(0, (PHASES[phase] || PHASES.cut).blocks));
+  }
+  function foodItem(id) {
+    return MEALS.concat(BLOCKS).find((m) => m.id === id) || null;
+  }
+  function foodTotals(state, date) {
+    const f = (state.food || {})[date] || { done: [], extra: [] };
+    let kcal = 0, p = 0;
+    for (const id of f.done) { const m = foodItem(id); if (m) { kcal += m.kcal; p += m.p; } }
+    for (const e of f.extra) { kcal += num(e.kcal); p += num(e.p); }
+    return { kcal: Math.round(kcal), p: Math.round(p), done: f.done, extra: f.extra, target: f.target || null };
+  }
+  function foodEntry(state, date, target) {
+    const f = state.food[date] || (state.food[date] = { done: [], extra: [] });
+    if (target) f.target = { kcal: target.kcal, p: target.protein };
+    return f;
+  }
+  function cleanFood(state, date) {
+    const f = state.food[date];
+    if (f && !f.done.length && !f.extra.length) delete state.food[date];
+  }
+  /** Tick or untick a planned meal. target = dietTargets(...) at the time, frozen for that day's quests. */
+  function toggleFood(state, date, id, target) {
+    if (!foodItem(id)) return state;
+    const f = foodEntry(state, date, target);
+    const i = f.done.indexOf(id);
+    if (i >= 0) f.done.splice(i, 1); else f.done.push(id);
+    cleanFood(state, date);
+    return state;
+  }
+  function addFood(state, date, item, target) {
+    const kcal = Math.min(5000, Math.round(num(item.kcal)));
+    const p = Math.min(500, Math.round(num(item.p)));
+    if (!kcal && !p) return state;
+    foodEntry(state, date, target).extra.push({ id: uid('f'), name: str(item.name, 60) || 'Food', kcal, p });
+    return state;
+  }
+  function removeFood(state, date, id) {
+    const f = state.food[date];
+    if (f) { f.extra = f.extra.filter((e) => e.id !== id); cleanFood(state, date); }
+    return state;
+  }
+  function setWeight(state, date, kg) {
+    kg = num(kg);
+    if (!isValidKey(date)) return state;
+    if (kg >= 20 && kg <= 400) {
+      state.weights[date] = round(kg, 1);
+      const keys = Object.keys(state.weights).sort();
+      if (keys[keys.length - 1] === date) state.settings.bodyweight = round(kg, 1);
+    } else delete state.weights[date];
+    return state;
+  }
+
+  /** Weekly calorie adjustment from the weight trend; null when no change is needed or data is too thin. */
+  function adjustAdvice(state, today) {
+    const p = state.settings.plan;
+    if (p.adjustedAt && daysBetween(p.adjustedAt, today) < 7) return null;
+    const t = weightTrend(state, today);
+    const r1 = t.rate1, r2 = t.rate2;
+    if (r1 == null) return null;
+    const both = (f) => r2 != null && f(r1) && f(r2);
+    const fmt = (r) => (r > 0 ? '+' : '') + r.toFixed(1) + ' kg';
+    if (p.phase === 'cut') {
+      if (r1 < -0.9) return { delta: 150, text: 'You lost ' + fmt(r1) + ' last week, faster than 0.9 kg. Eat 150 kcal more to protect your muscle.' };
+      if (both((r) => r > -0.4)) return { delta: -150, text: 'Under 0.4 kg lost for 2 weeks (' + fmt(r2) + ', ' + fmt(r1) + '). Eat 150 kcal less: half the rice at one meal.' };
+    } else if (p.phase === 'recomp') {
+      if (both((r) => r > 0.25)) return { delta: -150, text: 'Your weight is creeping up (' + fmt(r2) + ', ' + fmt(r1) + '). Eat 150 kcal less.' };
+      if (both((r) => r < -0.4)) return { delta: 150, text: 'You are losing weight on a recomp (' + fmt(r2) + ', ' + fmt(r1) + '). Eat 150 kcal more.' };
+    } else {
+      if (r1 > 0.4) return { delta: -300, text: 'You gained ' + fmt(r1) + ' last week, faster than 0.4 kg. Drop one add-on block (−300 kcal).' };
+      if (both((r) => r < 0.1)) return { delta: 300, text: 'No gain for 2 weeks (' + fmt(r2) + ', ' + fmt(r1) + '). Add one add-on block (+300 kcal).' };
+    }
+    return null;
+  }
+
+  /** Progress-photo checkpoint every 28 days from the plan start. */
+  function checkpoint(state, today) {
+    const start = state.settings.plan.start;
+    if (!start || start > today) return { week: 1, day: 0, next: 28, due: false };
+    const d = daysBetween(start, today);
+    return { week: Math.floor(d / 7) + 1, day: d, next: 28 - (d % 28), due: d > 0 && d % 28 === 0 };
+  }
+
+  /** Aggregated shopping list for 7 days of the plan in a phase, grouped by aisle. */
+  function shoppingList(phase, days) {
+    days = days || 7;
+    const map = {};
+    for (const m of planMeals(phase)) {
+      for (const it of m.ing) {
+        if (!it.aisle) continue;
+        const key = it.name + '|' + it.unit;
+        const e = map[key] || (map[key] = { key, name: it.name, unit: it.unit, aisle: it.aisle, qty: 0, asNeeded: it.qty == null });
+        if (it.qty != null) e.qty += it.qty * days;
+      }
+    }
+    const fmt = (e) => {
+      if (e.asNeeded) return 'as needed';
+      if (e.unit === 'g') return e.qty >= 1000 ? round(Math.ceil(e.qty / 100) / 10, 1) + ' kg' : Math.ceil(e.qty / 10) * 10 + ' g';
+      if (e.unit === 'ml') return e.qty >= 1000 ? round(Math.ceil(e.qty / 100) / 10, 1) + ' L' : Math.ceil(e.qty / 10) * 10 + ' ml';
+      return Math.ceil(e.qty) + ' ' + e.unit;
+    };
+    return AISLES.map((a) => ({
+      aisle: a,
+      items: Object.values(map).filter((e) => e.aisle === a).map((e) => Object.assign(e, { text: fmt(e) }))
+    })).filter((g) => g.items.length);
+  }
+
+  /** Daily quests for a date: 4 automatic ones from the plan + the editable manual ones. */
+  function dailyStatus(state, date, days) {
+    const q = state.qlog[date];
+    const manualDone = q ? q.done.length : 0;
+    const manualTotal = q ? Math.max(q.total, manualDone) : state.settings.quests.length;
+    const d = days[date];
+    const training = !!d && d.parts.size > 0;
+    const active = training || (!!d && d.rest);
+    const key = planDayKey(date);
+    const f = foodTotals(state, date);
+    const auto = {
+      mission: TRAIN_KEYS.includes(key) ? training : active,
+      protein: !!f.target && f.p >= f.target.p,
+      kcal: !!f.target && Math.abs(f.kcal - f.target.kcal) <= 150,
+      weigh: !!(state.weights && state.weights[date])
+    };
+    const autoDone = Object.values(auto).filter(Boolean).length;
+    const doneCount = manualDone + autoDone;
+    const all = doneCount > 0 && manualDone >= manualTotal && autoDone === 4;
+    return { auto, autoDone, manualDone, manualTotal, doneCount, all, xp: doneCount * XP.dailyQuest + (all ? XP.dailyAll : 0) };
+  }
+
   return {
     STORAGE_KEY, DRAFT_KEY, PARTS, PART_LABEL, XP, RANKS, TITLES, DEFAULT_QUESTS, LIBRARY,
     dateKey, parseKey, isValidKey, addDays, daysBetween, weekStart, num, round, escapeHtml, uid, exKey,
     xpAt, levelInfo, rankFor, titleFor, e1rm, isCardio, validSets, exerciseSummary, sessionSummary, sessionXP,
     defaultSettings, emptyState, normalizeState, normalizeSession, allExercises, findExercise,
     toggleQuick, toggleDailyQuest, sessionFromDraft, sortedSessions, lastPerformance,
-    weeklyQuests, dailyQuestXP, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet
+    weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
+    PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
+    targetText, planDayKey, planDay, prescribe, planDraft, bmr, weightTrend, currentWeight, dietTargets,
+    planMeals, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });

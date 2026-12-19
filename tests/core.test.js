@@ -65,9 +65,9 @@ test('one-tap logging toggles parts, rest is exclusive, empty logs are removed',
   C.toggleQuick(s, '2026-12-19', 'chest');
   assert.deepEqual(s.sessions['quick-2026-12-19'].parts, ['chest', 'legs']);
   let a = C.analyze(s, '2026-12-19');
-  assert.equal(a.xp.total, 50);
+  assert.equal(a.xp.training, 50);
   C.toggleQuick(s, '2026-12-19', 'legs');
-  assert.equal(C.analyze(s, '2026-12-19').xp.total, 25);
+  assert.equal(C.analyze(s, '2026-12-19').xp.training, 25);
   C.toggleQuick(s, '2026-12-19', 'rest');
   assert.equal(s.sessions['quick-2026-12-19'].rest, true);
   assert.deepEqual(s.sessions['quick-2026-12-19'].parts, []);
@@ -120,33 +120,52 @@ test('streak: rest days keep it, a gap loses it (penalty zone)', () => {
   assert.equal(a.streak.lost, false);
 });
 
-test('weekly quests derive from logs and award 60 each + 100 for all', () => {
+test('weekly quests: train 4 days, weigh in 5 days, 1 record; 60 each + 100 for all', () => {
   const s = C.emptyState();
-  // Week of Mon 2026-12-14
   s.sessions.a = session('a', '2026-12-07', [strength('squat', 'Squat', 'legs', [{ kg: 100, reps: 5 }])]);
   s.sessions.b = session('b', '2026-12-14', [strength('squat', 'Squat', 'legs', [{ kg: 110, reps: 5 }])]);
-  C.toggleQuick(s, '2026-12-15', 'chest');
-  C.toggleQuick(s, '2026-12-15', 'back');
-  C.toggleQuick(s, '2026-12-16', 'arms');
-  C.toggleQuick(s, '2026-12-16', 'core');
+  ['2026-12-15', '2026-12-17', '2026-12-18'].forEach((d) => C.toggleQuick(s, d, 'chest'));
+  ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'].forEach((d, i) => C.setWeight(s, d, 85 - i * 0.1));
   const a = C.analyze(s, '2026-12-19');
   const w = a.weeks['2026-12-14'].quests;
   assert.equal(w.allDone, true);
   assert.equal(w.xp, 60 * 3 + 100);
   assert.equal(a.thisWeek.start, '2026-12-14');
-  const lastWeek = a.weeks['2026-12-07'].quests;
-  assert.equal(lastWeek.doneCount, 0);
+  assert.equal(a.weeks['2026-12-07'].quests.doneCount, 0);
+  assert.equal(s.settings.bodyweight, 84.6, 'latest weigh-in becomes bodyweight');
 });
 
-test('daily quests: +15 each, +25 when all cleared', () => {
+test('daily quests: manual + automatic, +15 each, +25 when all cleared', () => {
   const s = C.emptyState();
-  const d = '2026-12-19';
-  s.settings.quests.forEach((q, i) => { if (i < 3) C.toggleDailyQuest(s, d, q.id); });
-  assert.equal(C.analyze(s, d).xp.daily, 45);
-  C.toggleDailyQuest(s, d, s.settings.quests[3].id);
-  assert.equal(C.analyze(s, d).xp.daily, 60 + 25);
+  const d = '2026-12-21'; // Monday = Upper A training day
+  s.settings.quests.forEach((q) => C.toggleDailyQuest(s, d, q.id));
+  let a = C.analyze(s, d);
+  assert.equal(a.xp.daily, 3 * 15);
+  assert.equal(a.todayQuests.auto.mission, false);
+  C.setWeight(s, d, 85);
+  C.toggleQuick(s, d, 'chest');
+  const t = C.dietTargets(s, d);
+  // eat exactly the targets via a manual entry
+  C.addFood(s, d, { name: 'All day', kcal: t.kcal, p: t.protein }, t);
+  a = C.analyze(s, d);
+  assert.deepEqual(a.todayQuests.auto, { mission: true, protein: true, kcal: true, weigh: true });
+  assert.equal(a.xp.daily, 7 * 15 + 25);
+  // the food target is frozen for that day even if the plan changes later
+  s.settings.plan.phase = 'gain';
+  assert.equal(C.analyze(s, d).todayQuests.auto.kcal, true);
   s.settings.quests.forEach((q) => C.toggleDailyQuest(s, d, q.id));
   assert.equal(s.qlog[d], undefined);
+});
+
+test('recovery days: mission is cleared by logging rest', () => {
+  const s = C.emptyState();
+  const wed = '2026-12-23';
+  assert.equal(C.planDay(s, wed).key, 'walk');
+  C.toggleQuick(s, wed, 'rest');
+  assert.equal(C.analyze(s, wed).todayQuests.auto.mission, true);
+  const mon = '2026-12-21';
+  C.toggleQuick(s, mon, 'rest');
+  assert.equal(C.analyze(s, mon).todayQuests.auto.mission, false, 'rest does not clear a training mission');
 });
 
 test('sessionFromDraft drops empty sets and exercises', () => {
@@ -173,8 +192,8 @@ test('finishReport detects level up, PRs and weekly completions', () => {
   const after = C.analyze(s, '2026-12-16');
   const r = C.finishReport(before, after, ses);
   assert.equal(r.prs.length, 1);
-  assert.ok(r.weekly.some((q) => q.id === 'w-days'));
   assert.ok(r.weekly.some((q) => q.id === 'w-pr'));
+  assert.equal(r.dailyXP, 15, 'mission cleared on a recovery day by training');
   assert.equal(r.gained, after.xp.total - before.xp.total);
   assert.equal(r.levelUp, r.levelAfter > r.levelBefore);
 });
@@ -228,4 +247,114 @@ test('attributes grow with training', () => {
   ]);
   const at = C.analyze(s, '2026-12-19').attrs;
   assert.ok(at.STR > 10 && at.AGI > 10 && at.END > 10 && at.VIT > 10);
+});
+
+test('diet targets follow Mifflin-St Jeor × 1.55 and the phase', () => {
+  const s = C.emptyState();
+  s.settings.profile = { height: 180, age: 30, sex: 'male', done: true };
+  s.settings.bodyweight = 80;
+  // BMR = 800 + 1125 - 150 + 5 = 1780; × 1.55 = 2759 -> 2750
+  let t = C.dietTargets(s, '2026-12-19');
+  assert.equal(t.maint, 2750);
+  assert.equal(t.kcal, 2350);
+  assert.equal(t.protein, 175);
+  assert.equal(t.protein * 4 + t.fat * 9 + t.carbs * 4 <= t.kcal + 20, true);
+  s.settings.plan.phase = 'recomp';
+  assert.equal(C.dietTargets(s, '2026-12-19').kcal, 2650);
+  s.settings.plan.phase = 'gain';
+  assert.equal(C.dietTargets(s, '2026-12-19').kcal, 3100);
+  assert.equal(C.dietTargets(s, '2026-12-19').blocks, 3);
+  s.settings.plan.kcalAdjust = -150;
+  assert.equal(C.dietTargets(s, '2026-12-19').kcal, 2950);
+  s.settings.profile.sex = 'female';
+  assert.equal(C.dietTargets(s, '2026-12-19').maint, 2500); // (1780-166)*1.55 = 2501.7
+});
+
+test('weight trend and weekly calorie advice', () => {
+  const s = C.emptyState();
+  const today = '2026-12-21';
+  // three weeks: 86.0 -> 85.9 -> 85.8 averages (losing 0.1 kg/week on a cut)
+  for (let i = 0; i < 21; i++) C.setWeight(s, C.addDays(today, -i), 85.8 + Math.floor(i / 7) * 0.1);
+  const tr = C.weightTrend(s, today);
+  assert.equal(tr.rate1, -0.1);
+  assert.equal(tr.rate2, -0.1);
+  let adv = C.adjustAdvice(s, today);
+  assert.equal(adv.delta, -150);
+  s.settings.plan.adjustedAt = C.addDays(today, -3);
+  assert.equal(C.adjustAdvice(s, today), null, 'no advice within a week of an adjustment');
+  s.settings.plan.adjustedAt = null;
+  s.settings.plan.phase = 'gain';
+  assert.equal(C.adjustAdvice(s, today).delta, 300);
+  assert.equal(C.setWeight(s, today, 'x').weights[today], undefined);
+});
+
+test('plan days, prescriptions and progression', () => {
+  const s = C.emptyState();
+  assert.equal(C.planDayKey('2026-12-21'), 'ua');
+  assert.equal(C.planDayKey('2026-12-27'), 'rest');
+  assert.equal(C.targetText({ sets: 3, lo: 10, hi: 10, side: 'leg' }), '3 × 10 / leg');
+  assert.equal(C.targetText({ sets: 2, lo: 'max', hi: 'max', side: '' }), '2 × max');
+  let d = C.planDraft(s, '2026-12-21', 'ua');
+  assert.equal(d.planDay, 'ua');
+  assert.equal(d.exercises[0].id, 'bench');
+  assert.equal(d.exercises[0].sets.length, 4);
+  // last bench: 4 × 8 at 60 kg -> top of 6–8 hit -> +2.5 kg, reps back to 6
+  s.sessions.x = session('x', '2026-12-14', [strength('bench', 'Barbell Bench Press', 'chest', [1, 2, 3, 4].map(() => ({ kg: 60, reps: 8 })))]);
+  d = C.planDraft(s, '2026-12-21', 'ua');
+  assert.deepEqual(d.exercises[0].sets[0], { kg: '62.5', reps: '6' });
+  assert.match(d.exercises[0].hint, /\+2\.5 kg/);
+  const ses = C.sessionFromDraft(d, 5);
+  assert.equal(ses.planDay, 'ua');
+  s.settings.plan.mode = 'home';
+  d = C.planDraft(s, '2026-12-21', 'ua');
+  assert.equal(d.exercises[0].id, 'push-up');
+  for (const mode of ['gym', 'home']) for (const k of Object.keys(C.PLAN[mode]))
+    for (const t of C.PLAN[mode][k].ex) assert.ok(C.findExercise(s, t.id), mode + ' ' + k + ' ' + t.id + ' in library');
+});
+
+test('food log, shopping list and checkpoint', () => {
+  const s = C.emptyState();
+  const d = '2026-12-19';
+  const t = C.dietTargets(s, d);
+  C.toggleFood(s, d, 'm1', t);
+  C.toggleFood(s, d, 'm2', t);
+  C.addFood(s, d, { name: '<script>', kcal: 100, p: 5 }, t);
+  let f = C.foodTotals(s, d);
+  assert.equal(f.kcal, 665 + 795 + 100);
+  assert.equal(f.p, 47 + 71 + 5);
+  assert.equal(f.target.kcal, t.kcal);
+  C.toggleFood(s, d, 'm1', t);
+  C.toggleFood(s, d, 'm2', t);
+  C.removeFood(s, d, f.extra[0].id);
+  assert.equal(s.food[d], undefined);
+  const cut = C.shoppingList('cut');
+  const item = (list, name) => list.flatMap((g) => g.items).find((i) => i.name === name);
+  assert.equal(item(cut, 'Eggs').text, '14 pcs');
+  assert.equal(item(cut, 'Chicken breast').text, '1.9 kg');
+  assert.equal(item(cut, 'Wholegrain bread'), undefined);
+  const gain = C.shoppingList('gain');
+  assert.equal(item(gain, 'Eggs').text, '28 pcs');
+  assert.equal(item(gain, 'Banana').text, '14 pcs');
+  assert.equal(C.planMeals('recomp').length, 5);
+  s.settings.plan.start = '2026-11-21';
+  const cp = C.checkpoint(s, d);
+  assert.equal(cp.due, true);
+  assert.equal(cp.week, 5);
+  assert.equal(C.checkpoint(s, '2026-12-20').next, 27);
+});
+
+test('backups keep plan, profile, food and weights; old quests migrate', () => {
+  const s = C.emptyState();
+  s.settings.profile = { height: 190, age: 25, sex: 'male', done: true };
+  s.settings.plan = { mode: 'home', phase: 'gain', start: '2026-12-01', kcalAdjust: 150, adjustedAt: '2026-12-10' };
+  C.setWeight(s, '2026-12-19', 84.4);
+  C.toggleFood(s, '2026-12-19', 'm3', C.dietTargets(s, '2026-12-19'));
+  const back = C.normalizeState(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(back.settings.profile, s.settings.profile);
+  assert.deepEqual(back.settings.plan, s.settings.plan);
+  assert.equal(back.weights['2026-12-19'], 84.4);
+  assert.deepEqual(back.food['2026-12-19'].done, ['m3']);
+  const old = C.normalizeState({ settings: { quests: [{ id: 'q-warmup', label: 'Warm-up' }, { id: 'q-protein', label: 'Hit protein target' }] } });
+  assert.deepEqual(old.settings.quests.map((q) => q.id), ['q-warmup']);
+  assert.equal(old.settings.profile.done, false);
 });
