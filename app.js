@@ -23,7 +23,14 @@
   let draft = loadDraft();
   let tab = TABS.includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'home';
   let a = null; // current analysis
-  const ui = { open: {}, recipe: {}, confirmDel: null, skill: null, filter: 'all', query: '', editQuests: false, confirmRestore: false, armStart: null, menuDay: null };
+  const ui = { open: {}, recipe: {}, confirmDel: null, skill: null, filter: 'all', query: '', editQuests: false, confirmRestore: false, armStart: null, menuDay: null, weighKg: null, su: null };
+  /** One-tap foods for the "Other food" sheet (typical portions, approximate). */
+  const QUICK_FOODS = [
+    ['Coffee with milk', 40, 2], ['Piece of fruit', 90, 1], ['Protein bar', 200, 20], ['Handful of nuts', 180, 6],
+    ['Chocolate bar', 250, 3], ['Sandwich', 400, 20], ['Slice of pizza', 285, 12], ['Burger', 550, 28],
+    ['Fries (medium)', 350, 4], ['Beer 0.5 L', 210, 2], ['Glass of wine', 125, 0], ['Soft drink 0.33 L', 140, 0],
+    ['Kebab / wrap', 650, 32], ['Restaurant meal', 900, 40]
+  ];
   let modalQueue = [];
 
   /* ---------- storage ---------- */
@@ -81,9 +88,91 @@
   function signed(n, dp) { return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n).toFixed(dp == null ? 1 : dp); }
   function panel(title, body, cls, extraHead, id) {
     return '<section class="panel ' + (cls || '') + '"' + (id ? ' id="' + id + '"' : '') + '>' +
-      (title ? '<div class="sec-row"><h2 class="sec-title">[ ' + title + ' ]</h2>' + (extraHead || '') + '</div>' : '') +
+      (title ? '<div class="sec-row"><h2 class="sec-title">' + nice(title) + '</h2>' + (extraHead || '') + '</div>' : '') +
       body + '</section>';
   }
+  function nice(t) { return t.charAt(0) + t.slice(1).toLowerCase(); }
+  function largeTitle(t, sub, extra) {
+    return '<div class="large"><div><h1>' + esc(t) + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (extra || '') + '</div>';
+  }
+  function seg(action, key, value, options, label) {
+    return '<div class="seg" role="group" aria-label="' + esc(label) + '">' + options.map((o) =>
+      '<button data-action="' + action + '" data-k="' + key + '" data-v="' + o[0] + '" aria-pressed="' + (value === o[0]) + '">' + esc(o[1]) + '</button>').join('') + '</div>';
+  }
+
+  /* ---------- steppers: tap or hold − / + instead of typing ---------- */
+  function fmtVal(v, dp) { return dp === 1 ? (+v).toFixed(1) : dp === 2 ? C.fmtNum(+v || 0) : String(Math.round(+v || 0)); }
+  function stepper(id, unit, label, cls) {
+    const d = stepDef(id);
+    return '<div class="stepper ' + (cls || '') + '" role="group" aria-label="' + esc(label) + '">' +
+      '<button class="st-btn" data-step="-1" data-id="' + esc(id) + '" aria-label="Less ' + esc(label) + '">−</button>' +
+      '<output class="st-val" data-out="' + esc(id) + '"><span>' + fmtVal(d.get(), d.dp) + '</span>' + (unit ? '<small>' + esc(unit) + '</small>' : '') + '</output>' +
+      '<button class="st-btn" data-step="1" data-id="' + esc(id) + '" aria-label="More ' + esc(label) + '">+</button></div>';
+  }
+  function stepDef(id) {
+    const prof = state.settings.profile;
+    switch (id) {
+      case 'w': return { get: () => ui.weighKg, set: (v) => { ui.weighKg = v; }, step: 0.1, min: 20, max: 400, dp: 1 };
+      case 'su-kg': return { get: () => ui.su.kg, set: (v) => { ui.su.kg = v; }, step: 0.5, min: 30, max: 300, dp: 1 };
+      case 'su-h': return { get: () => ui.su.h, set: (v) => { ui.su.h = v; }, step: 1, min: 120, max: 230, dp: 0 };
+      case 'su-age': return { get: () => ui.su.age, set: (v) => { ui.su.age = v; }, step: 1, min: 13, max: 100, dp: 0 };
+      case 'set-h': return { get: () => prof.height, set: (v) => { prof.height = v; save(); }, step: 1, min: 120, max: 230, dp: 0 };
+      case 'set-age': return { get: () => prof.age, set: (v) => { prof.age = v; save(); }, step: 1, min: 13, max: 100, dp: 0 };
+    }
+    const m = /^s:(.+):(\d+):(kg|reps|min|km)$/.exec(id);
+    if (!m) return null;
+    const ex = findDraftEx(m[1]);
+    const i = Number(m[2]), f = m[3];
+    const s = ex && ex.sets[i];
+    if (!s) return null;
+    const cur = C.num(s[f]);
+    return {
+      get: () => C.num(s[f]),
+      set: (v) => {
+        const old = s[f];
+        s[f] = v ? String(v) : '';
+        // carry the change to the later sets that still had the same value and are not ticked yet
+        for (let j = i + 1; j < ex.sets.length; j++) {
+          const t = ex.sets[j];
+          if (t.done || String(t[f]) !== String(old)) continue;
+          t[f] = s[f];
+          const o = $('[data-out="' + CSS.escape('s:' + ex.k + ':' + j + ':' + f) + '"] span');
+          if (o) o.textContent = fmtVal(C.num(t[f]), f === 'kg' || f === 'km' ? 2 : 0);
+        }
+        saveDraft();
+        updateBar();
+      },
+      step: f === 'kg' ? (cur < 20 ? 1 : 2.5) : f === 'km' ? 0.5 : 1,
+      min: 0, max: f === 'reps' ? 100 : 600, dp: f === 'kg' || f === 'km' ? 2 : 0
+    };
+  }
+  function doStep(id, dir) {
+    const d = stepDef(id);
+    if (!d) return;
+    const v = Math.min(d.max, Math.max(d.min, C.round((d.get() || 0) + dir * d.step, 2)));
+    d.set(v);
+    const out = $('[data-out="' + CSS.escape(id) + '"] span');
+    if (out) out.textContent = fmtVal(v, d.dp);
+  }
+  let holdTimer = null, lastPointerStep = 0;
+  function stopHold() { clearTimeout(holdTimer); holdTimer = null; }
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-step]');
+    if (!b || e.button > 0) return;
+    stopHold();
+    const id = b.dataset.id, dir = Number(b.dataset.step);
+    lastPointerStep = Date.now();
+    doStep(id, dir);
+    let n = 0;
+    holdTimer = setTimeout(function again() {
+      lastPointerStep = Date.now();
+      doStep(id, dir * (n++ > 12 ? 5 : 1));
+      holdTimer = setTimeout(again, 75);
+    }, 420);
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => document.addEventListener(t, () => { if (holdTimer) lastPointerStep = Date.now(); stopHold(); }));
+  window.addEventListener('blur', stopHold);
+
   function chip(p) { return '<span class="chip p-' + p + '">' + esc(C.PART_LABEL[p]) + '</span>'; }
   function exName(id) { const d = C.findExercise(state, id); return d ? d.name : id; }
   function sessionTitle(ses) {
@@ -111,8 +200,8 @@
   /* ---------- render ---------- */
   function render() {
     a = C.analyze(state, today());
-    $('#topLevel').textContent = 'LV ' + a.level.level + ' · ' + (a.rank.rank === 'National' ? 'NATIONAL' : a.rank.rank + '-RANK');
-    const navTab = tab === 'history' ? 'stats' : tab;
+    $('#topLevel').textContent = 'Level ' + a.level.level + ' · ' + (a.rank.rank === 'National' ? 'National' : a.rank.rank + '-Rank');
+    const navTab = tab === 'history' ? 'stats' : tab === 'quests' ? 'home' : tab;
     $$('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === navTab ? 'page' : 'false'));
     main.classList.toggle('has-bar', tab === 'log');
     document.body.classList.toggle('has-bar', tab === 'log');
@@ -145,20 +234,20 @@
   /* ================= HOME ================= */
   function setupPanel() {
     const s = state.settings, p = s.profile;
-    const phases = Object.keys(C.PHASES).map((k) => '<option value="' + k + '"' + (s.plan.phase === k ? ' selected' : '') + '>' + C.PHASES[k].label + ': ' + C.PHASES[k].check.toLowerCase() + '</option>').join('');
-    return panel('AWAKENING',
-      '<p class="sub mt0">The System needs your stats once to set your calorie and protein targets. They stay on this phone.</p>' +
-      '<div class="grid2">' +
-      '<label class="field"><span>Name</span><input class="input" id="suName" maxlength="40" value="' + esc(s.name) + '" autocomplete="off"></label>' +
-      '<label class="field"><span>Weight (kg)</span><input class="input" id="suKg" inputmode="decimal" placeholder="e.g. 80" autocomplete="off"></label>' +
-      '<label class="field"><span>Height (cm)</span><input class="input" id="suHeight" inputmode="decimal" placeholder="e.g. 180" autocomplete="off"></label>' +
-      '<label class="field"><span>Age</span><input class="input" id="suAge" inputmode="numeric" placeholder="e.g. 30" autocomplete="off"></label>' +
-      '<label class="field"><span>Sex</span><select class="input" id="suSex"><option value="male"' + (p.sex === 'male' ? ' selected' : '') + '>Male</option><option value="female"' + (p.sex === 'female' ? ' selected' : '') + '>Female</option></select></label>' +
-      '<label class="field"><span>Train at</span><select class="input" id="suMode"><option value="gym">Gym</option><option value="home"' + (s.plan.mode === 'home' ? ' selected' : '') + '>Home</option></select></label>' +
-      '</div>' +
-      '<label class="field"><span>Mirror check: phase</span><select class="input" id="suPhase">' + phases + '</select></label>' +
-      '<p class="sub">Mirror check: morning, before eating, good light, relaxed.</p>' +
-      '<button class="btn primary block" data-action="setup">Begin the plan</button>', 'setup');
+    if (!ui.su) ui.su = { kg: 80, h: 180, age: 30, sex: p.sex, mode: s.plan.mode, phase: s.plan.phase };
+    const u = ui.su;
+    const row = (label, ctl) => '<div class="form-row"><span>' + label + '</span>' + ctl + '</div>';
+    return panel('WELCOME',
+      '<p class="sub mt0">Set your stats once with + and −. They stay on this phone and set your calories and protein.</p>' +
+      row('Weight', stepper('su-kg', 'kg', 'Weight')) +
+      row('Height', stepper('su-h', 'cm', 'Height')) +
+      row('Age', stepper('su-age', '', 'Age')) +
+      row('Sex', seg('su', 'sex', u.sex, [['male', 'Male'], ['female', 'Female']], 'Sex')) +
+      row('Train at', seg('su', 'mode', u.mode, [['gym', 'Gym'], ['home', 'Home']], 'Where you train')) +
+      '<div class="form-row col"><span>What do you see in the mirror?</span>' +
+      seg('su', 'phase', u.phase, Object.keys(C.PHASES).map((k) => [k, C.PHASES[k].check]), 'Phase') + '</div>' +
+      '<p class="sub">Morning, before eating, good light, relaxed. This picks your phase: ' + esc(C.PHASES[u.phase].label.toLowerCase()) + '.</p>' +
+      '<button class="btn primary block big" data-action="setup">Start the plan</button>', 'setup');
   }
 
   function rankHex(rank) {
@@ -174,7 +263,7 @@
   function goalLine() {
     const tr = C.weightTrend(state, a.today);
     const cp = C.checkpoint(state, a.today);
-    const bits = ['<b>' + esc(C.PHASES[state.settings.plan.phase].label.toUpperCase()) + '</b>'];
+    const bits = ['<b>' + esc(C.PHASES[state.settings.plan.phase].label) + '</b>'];
     if (tr.current) bits.push(tr.current.toFixed(1) + ' kg');
     if (tr.rate1 != null) bits.push(signed(tr.rate1) + ' kg/wk');
     if (state.settings.plan.start) bits.push('Week ' + cp.week);
@@ -186,16 +275,46 @@
     const lv = a.level, st = a.streak;
     return panel('STATUS',
       '<div class="status-top"><div>' +
-        '<div class="kv">NAME<b>' + esc(state.settings.name) + '</b></div>' +
-        '<div class="kv">TITLE<b>' + esc(a.title) + '</b></div>' +
-        '<div class="level-wrap"><span class="level-num num">' + lv.level + '</span><span class="level-lbl">LEVEL</span></div>' +
+        '<div class="kv">Name<b>' + esc(state.settings.name) + '</b></div>' +
+        '<div class="kv">Title<b>' + esc(a.title) + '</b></div>' +
+        '<div class="level-wrap"><span class="level-num num">' + lv.level + '</span><span class="level-lbl">Level</span></div>' +
       '</div>' + rankHex(a.rank) + '</div>' +
       '<div class="xpbar" role="progressbar" aria-label="XP to next level" aria-valuemin="0" aria-valuemax="' + lv.need + '" aria-valuenow="' + lv.into + '"><i style="width:' + (lv.pct * 100).toFixed(1) + '%"></i></div>' +
-      '<div class="xp-meta"><span>XP ' + lv.into + ' / ' + lv.need + '</span><span>TOTAL ' + lv.xp + '</span></div>' +
-      (state.settings.profile.done ? goalLine() : '') +
-      '<div class="streak' + (st.current ? '' : ' cold') + '"><span class="num">' + st.current + '</span><div><div class="streak-l">DAY STREAK</div>' +
-      '<div class="sub">Best ' + st.longest + ' · ' + (st.todayActive ? 'Today logged' : st.current ? 'Log today to keep it' : 'Log a day to start') + '</div></div></div>',
+      '<div class="xp-meta"><span>XP ' + lv.into + ' / ' + lv.need + '</span><span>Total ' + lv.xp + '</span></div>' +
+      '<div class="streak' + (st.current ? '' : ' cold') + '"><span class="num">' + st.current + '</span><div><div class="streak-l">Day streak</div>' +
+      '<div class="sub">Best ' + st.longest + '</div></div></div>',
       'status');
+  }
+
+  function ringSvg(rings) {
+    let s = '<svg class="rings" viewBox="0 0 120 120" aria-hidden="true">';
+    rings.forEach((r, i) => {
+      const rad = 52 - i * 15, c = 2 * Math.PI * rad, pct = Math.max(0, Math.min(1, r.pct));
+      s += '<circle cx="60" cy="60" r="' + rad + '" fill="none" stroke="' + r.color + '" stroke-opacity="0.22" stroke-width="12"/>' +
+        '<circle cx="60" cy="60" r="' + rad + '" fill="none" stroke="' + r.color + '" stroke-width="12" stroke-linecap="round" transform="rotate(-90 60 60)"' +
+        ' stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - pct)).toFixed(1) + '"' + (pct ? '' : ' stroke-opacity="0"') + '/>';
+    });
+    return s + '</svg>';
+  }
+  function todayCard() {
+    const t = targets();
+    const f = C.foodTotals(state, a.today);
+    const pd = C.planDay(state, a.today);
+    const done = a.todayQuests.auto.mission;
+    const rings = [
+      { color: 'var(--r1)', pct: f.kcal / t.kcal, label: 'Calories', val: fmtK(f.kcal) + ' / ' + fmtK(t.kcal), unit: 'kcal' },
+      { color: 'var(--r2)', pct: f.p / t.protein, label: 'Protein', val: f.p + ' / ' + t.protein, unit: 'g' },
+      { color: 'var(--r3)', pct: done ? 1 : 0, label: pd.ex.length ? 'Workout' : 'Recovery', val: done ? 'Done' : pd.ex.length ? pd.name : 'Rest', unit: '' }
+    ];
+    const legend = rings.map((r) => '<div class="rl"><span class="rk" style="color:' + r.color + '">' + r.label + '</span><span class="rv">' + esc(r.val) + (r.unit ? ' <small>' + r.unit + '</small>' : '') + '</span></div>').join('');
+    const lv = a.level, st = a.streak;
+    const total = 4 + state.settings.quests.length;
+    return '<section class="panel today">' +
+      '<div class="today-top">' + ringSvg(rings) + '<div class="legend-col">' + legend + '</div></div>' +
+      '<button class="level-row" data-tab="quests"><div class="lr-top"><span><b>Level ' + lv.level + '</b> · ' + esc(a.rank.rank === 'National' ? 'National' : a.rank.rank + '-Rank') + '</span>' +
+      '<span class="muted">' + (st.current ? st.current + '-day streak' : 'No streak yet') + ' · Quests ' + a.todayQuests.doneCount + '/' + total + ' ›</span></div>' +
+      '<div class="xpbar" role="progressbar" aria-label="XP to next level" aria-valuemin="0" aria-valuemax="' + lv.need + '" aria-valuenow="' + lv.into + '"><i style="width:' + (lv.pct * 100).toFixed(1) + '%"></i></div></button>' +
+      (state.settings.profile.done ? goalLine() : '') + '</section>';
   }
 
   function penaltyPanel() {
@@ -221,15 +340,15 @@
       else {
         const cont = draft.planDay === pd.key && draft.date === a.today && draft.exercises.length;
         const armed = ui.armStart === pd.key;
-        body += '<button class="btn primary block" data-action="' + (cont ? 'go-log' : 'start-plan') + '" data-day="' + pd.key + '">' +
+        body += '<button class="btn primary block big" data-action="' + (cont ? 'go-log' : 'start-plan') + '" data-day="' + pd.key + '">' +
           (cont ? 'Continue workout' : armed ? 'Replace your current draft?' : 'Start workout') + '</button>';
         if (pd.optional) body += '<button class="btn block ghost" data-action="quick" data-part="rest" style="margin-top:6px">Rest instead</button>';
       }
     } else {
       body += done ? '<p class="cleared">Recovery logged</p>'
-        : '<button class="btn primary block" data-action="quick" data-part="rest">Log rest day</button>';
+        : '<button class="btn primary block big" data-action="quick" data-part="rest">Log rest day</button>';
     }
-    return panel('TODAY\'S MISSION', body, 'mission');
+    return panel('TODAY\'S WORKOUT', body, 'mission');
   }
 
   function fuelPanel(full) {
@@ -244,28 +363,28 @@
     const extras = f.extra.map((e) => '<div class="extra"><span>' + esc(e.name) + '</span><span class="muted">' + e.kcal + ' kcal · ' + e.p + ' g</span>' +
       '<button class="del-x" data-action="food-del" data-id="' + esc(e.id) + '" aria-label="Remove ' + esc(e.name) + '">×</button></div>').join('');
     const inRange = f.kcal >= t.lo && f.kcal <= t.hi;
-    const body =
+    const body = (full ?
       '<div class="fuel-row"><div class="row between"><span class="fl">Calories</span><span class="num">' + fmtK(f.kcal) + ' <span class="muted">/ ' + fmtK(t.kcal) + '</span></span></div>' +
       bar(f.kcal, t.kcal, f.kcal > t.hi ? 'over' : inRange ? 'ok' : '', 'Calories eaten') + '</div>' +
       '<div class="fuel-row"><div class="row between"><span class="fl">Protein</span><span class="num">' + f.p + ' g <span class="muted">/ ' + t.protein + ' g</span></span></div>' +
       bar(f.p, t.protein, f.p >= t.protein ? 'ok' : '', 'Protein eaten') + '</div>' +
-      '<p class="sub">Target ' + fmtK(t.lo) + '–' + fmtK(t.hi) + ' kcal · fat ' + t.fat + ' g · carbs ' + t.carbs + ' g</p>' +
+      '<p class="sub">Target ' + fmtK(t.lo) + '–' + fmtK(t.hi) + ' kcal · fat ' + t.fat + ' g · carbs ' + t.carbs + ' g</p>' : '<p class="sub mt0">Tap a meal when you have eaten it.</p>') +
       items + extras +
-      '<div class="row" style="margin-top:10px"><button class="btn small" data-action="open-food">+ Other food</button>' +
-      (full ? '' : '<button class="btn small ghost" data-tab="food">Recipes + shopping list</button>') + '</div>';
-    return panel('FUEL', body, '', '', 'fuel');
+      '<div class="row" style="margin-top:10px"><button class="btn tinted" data-action="open-food">+ Other food</button>' +
+      (full ? '' : '<button class="btn ghost" data-tab="food">Recipes</button>') + '</div>';
+    return panel('MEALS TODAY', body, '', '', 'fuel');
   }
 
   function weighPanel() {
     const tr = C.weightTrend(state, a.today);
     const todayKg = state.weights[a.today];
+    if (ui.weighKg == null) ui.weighKg = todayKg || (tr.latest && tr.latest.kg) || state.settings.bodyweight || 80;
     const info = tr.current
-      ? '<p class="sub mt0">7-day average <b class="num">' + tr.current.toFixed(1) + ' kg</b>' + (tr.rate1 != null ? ' · ' + signed(tr.rate1) + ' kg vs last week' : ' · trend after 2 weeks of weigh-ins') + '</p>'
-      : '<p class="sub mt0">Weigh yourself every morning after the toilet, before eating. The weekly average sets your calories.</p>';
+      ? '<p class="sub mt0">7-day average <b class="num">' + tr.current.toFixed(1) + ' kg</b>' + (tr.rate1 != null ? ' · ' + signed(tr.rate1) + ' kg vs last week' : '') + '</p>'
+      : '<p class="sub mt0">Every morning after the toilet, before eating. Hold + or − to go faster.</p>';
     return panel('WEIGH-IN',
-      info + '<div class="weigh"><input class="input" id="wKg" inputmode="decimal" autocomplete="off" aria-label="Weight in kg" placeholder="kg" value="' + (todayKg ? todayKg : '') + '">' +
-      '<button class="btn' + (todayKg ? '' : ' primary') + '" data-action="weigh">' + (todayKg ? 'Update' : 'Log weight') + '</button></div>' +
-      (todayKg ? '<p class="cleared">Logged today: ' + todayKg + ' kg</p>' : ''));
+      info + stepper('w', 'kg', 'Weight', 'big') +
+      '<button class="btn block big' + (todayKg ? ' tinted' : ' primary') + '" data-action="weigh">' + (todayKg ? 'Update · logged ' + todayKg + ' kg' : 'Save weight') + '</button>');
   }
 
   function trainedToday() {
@@ -286,7 +405,7 @@
     const next = nu
       ? '<p class="next-up">Longest rested: <b>' + C.PART_LABEL[nu.part] + '</b> · ' + (nu.days === null ? 'never trained' : plural(nu.days, 'day')) + '</p>'
       : '<p class="next-up">Every body part cleared today.</p>';
-    return panel('TRAINED TODAY?', '<p class="sub mt0">Trained without logging details? One tap logs it.</p><div class="part-grid">' + btns + restBtn + '</div>' + next);
+    return panel('QUICK LOG', '<p class="sub mt0">Trained without the workout screen? One tap logs a body part.</p><div class="part-grid">' + btns + restBtn + '</div>' + next);
   }
 
   function weekStrip() {
@@ -372,9 +491,9 @@
 
   function viewHome() {
     const cp = C.checkpoint(state, a.today);
-    return (state.settings.profile.done ? '' : setupPanel()) + statusWindow() + (a.streak.lost ? penaltyPanel() : '') +
-      (cp.due ? checkpointPanel() : '') + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday() +
-      attributes() + recentClears();
+    const d = C.parseKey(a.today).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    return largeTitle('Today', esc(d)) + (state.settings.profile.done ? '' : setupPanel()) + todayCard() + (a.streak.lost ? penaltyPanel() : '') +
+      (cp.due ? checkpointPanel() : '') + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday();
   }
 
   /* ================= PLAN ================= */
@@ -422,7 +541,7 @@
       '<li><b>Protein every day.</b> Keep it at target on rest days too; carbs and fat are what you adjust.</li>' +
       '<li><b>Checkpoint every 4 weeks.</b> Retake your progress photo and redo the mirror check.</li></ul>' +
       '<p class="sub">Targets follow the ISSN protein position stand (Jäger et al. 2017), Helms et al. 2014 and Iraki et al. 2019; training volume and frequency follow Schoenfeld et al. 2016–2017. Estimates, not medical advice.</p>');
-    return goal + training + rules;
+    return largeTitle('Plan', esc(C.PHASES[t.phase].label) + ' · ' + (s.plan.mode === 'gym' ? 'Gym' : 'Home')) + goal + training + rules;
   }
 
   /* ================= FOOD ================= */
@@ -468,7 +587,7 @@
       '<li><div><div class="t">' + esc(k.name) + '</div><div class="s">' + esc(k.why) + '</div></div></li>').join('') + '</ul>');
     const swaps = panel('SWAPS', '<p class="sub mt0">Keep the portion and the day stays close to target.</p><ul class="list">' + C.SWAPS.map((s) =>
       '<li><div><div class="t">' + esc(s[0]) + '</div><div class="s">⇄ ' + esc(s[1]) + '</div></div></li>').join('') + '</ul>');
-    return fuelPanel(true) + recipes + panel('SHOPPING LIST', shopBody) + kitchen + swaps;
+    return largeTitle('Food', 'Today: ' + fmtK(C.foodTotals(state, a.today).kcal) + ' of ' + fmtK(t.kcal) + ' kcal') + fuelPanel(true) + recipes + panel('SHOPPING LIST', shopBody) + kitchen + swaps;
   }
 
   /* ================= LOG ================= */
@@ -480,25 +599,32 @@
   function exCard(ex) {
     const cardio = ex.part === 'cardio';
     const f1 = cardio ? 'min' : 'kg', f2 = cardio ? 'km' : 'reps';
+    const u1 = cardio ? 'min' : ex.bw ? '+kg' : 'kg', u2 = cardio ? 'km' : 'reps';
     const tg = ex.target;
-    const repPh = tg ? (tg.lo === 'max' ? 'max' : tg.lo === tg.hi ? String(tg.lo) : tg.lo + '–' + tg.hi) : '';
-    const rows = ex.sets.map((s, i) =>
-      '<div class="set-row"><span class="si">' + (i + 1) + '</span>' +
-      '<input class="input" type="text" inputmode="decimal" autocomplete="off" aria-label="Set ' + (i + 1) + ' ' + f1 + '" data-k="' + esc(ex.k) + '" data-i="' + i + '" data-f="' + f1 + '" value="' + esc(s[f1] == null ? '' : s[f1]) + '"' + (ex.bw && !cardio ? ' placeholder="0"' : '') + '>' +
-      '<span class="x">' + (cardio ? '/' : '×') + '</span>' +
-      '<input class="input" type="text" inputmode="' + (cardio ? 'decimal' : 'numeric') + '" autocomplete="off" aria-label="Set ' + (i + 1) + ' ' + f2 + '" data-k="' + esc(ex.k) + '" data-i="' + i + '" data-f="' + f2 + '" value="' + esc(s[f2] == null ? '' : s[f2]) + '"' + (repPh ? ' placeholder="' + esc(repPh) + '"' : '') + '>' +
-      '<button class="del-x" data-action="remove-set" data-k="' + esc(ex.k) + '" data-i="' + i + '" aria-label="Remove set ' + (i + 1) + '">−</button></div>').join('');
-    return '<section class="panel ex-card" data-card="' + esc(ex.k) + '">' +
-      '<div class="ex-head"><div><div class="ex-name">' + esc(ex.name) + '</div><div class="sub">' + C.PART_LABEL[ex.part] + (ex.bw ? ' · bodyweight + added kg' : '') + '</div></div>' +
-      '<button class="del-x" data-action="remove-ex" data-k="' + esc(ex.k) + '" aria-label="Remove ' + esc(ex.name) + '">×</button></div>' +
-      (tg ? '<div class="target">Target ' + esc(C.targetText(tg)) + '</div>' : '') +
+    const nDone = ex.sets.filter((x) => x.done).length;
+    const all = nDone === ex.sets.length;
+    const k = esc(ex.k);
+    const rows = ex.sets.map((x, i) =>
+      '<div class="set-row' + (x.done ? ' done' : '') + '"><span class="si">' + (i + 1) + '</span>' +
+      stepper('s:' + ex.k + ':' + i + ':' + f1, u1, 'Set ' + (i + 1) + ' ' + u1, 'sm') +
+      stepper('s:' + ex.k + ':' + i + ':' + f2, u2, 'Set ' + (i + 1) + ' ' + u2, 'sm') +
+      '<button class="tick" data-action="set-done" data-k="' + k + '" data-i="' + i + '" aria-pressed="' + !!x.done + '" aria-label="Set ' + (i + 1) + ' done">✓</button></div>').join('');
+    return '<section class="panel ex-card' + (all ? ' all' : '') + '" data-card="' + k + '">' +
+      '<div class="ex-head"><div><div class="ex-name">' + esc(ex.name) + '</div><div class="sub">' +
+      (tg ? 'Target ' + esc(C.targetText(tg)) : C.PART_LABEL[ex.part]) + ' · ' + nDone + '/' + ex.sets.length + ' done</div></div>' +
+      '<button class="btn small ' + (all ? 'tinted' : 'primary') + '" data-action="ex-done" data-k="' + k + '">' + (all ? 'Undo' : 'All done ✓') + '</button></div>' +
       (ex.hint ? '<div class="hint">↑ ' + esc(ex.hint) + '</div>' : '') +
-      '<div class="last">' + lastText(ex) + '</div>' +
-      '<div class="unit-head"><span>SET</span><span>' + (cardio ? 'MIN' : ex.bw ? '+KG' : 'KG') + '</span><span></span><span>' + (cardio ? 'KM' : 'REPS') + '</span><span></span></div>' +
-      rows + '<button class="btn small ghost" data-action="add-set" data-k="' + esc(ex.k) + '">+ Add set</button></section>';
+      '<div class="last">' + lastText(ex) + '</div>' + rows +
+      '<div class="row ex-foot"><button class="btn small ghost" data-action="add-set" data-k="' + k + '">+ Set</button>' +
+      (ex.sets.length > 1 ? '<button class="btn small ghost" data-action="remove-set" data-k="' + k + '" data-i="' + (ex.sets.length - 1) + '">− Set</button>' : '') +
+      '<button class="btn small ghost" data-action="remove-ex" data-k="' + k + '">Remove</button></div></section>';
+  }
+  /** The draft with only the ticked sets: that is what gets saved. */
+  function doneDraft() {
+    return Object.assign({}, draft, { exercises: draft.exercises.map((ex) => Object.assign({}, ex, { sets: ex.sets.filter((x) => x.done) })) });
   }
   function draftPreview() {
-    const ses = C.sessionFromDraft(draft, Date.now());
+    const ses = C.sessionFromDraft(doneDraft(), Date.now());
     if (!ses) return { sets: 0, volume: 0, prs: 0, xp: 0 };
     ses.id = 'draft-preview';
     const clone = Object.assign({}, state, { sessions: Object.assign({}, state.sessions, { 'draft-preview': ses }) });
@@ -507,27 +633,39 @@
   }
   function barHtml() {
     const p = draftPreview();
+    const total = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0);
     return '<div class="sticky-inner"><div class="bar-stats">' +
-      '<div><span class="n">' + p.sets + '</span><span class="l">Sets</span></div>' +
-      '<div><span class="n">' + fmtKg(p.volume) + '</span><span class="l">kg vol</span></div>' +
+      '<div><span class="n">' + p.sets + '<small>/' + total + '</small></span><span class="l">Sets</span></div>' +
+      '<div><span class="n">' + fmtKg(p.volume) + '</span><span class="l">kg</span></div>' +
       '<div><span class="n' + (p.prs ? ' gold' : '') + '">' + p.prs + '</span><span class="l">PR</span></div>' +
       '<div><span class="n accent">+' + p.xp + '</span><span class="l">XP</span></div></div>' +
-      '<button class="btn primary" data-action="finish"' + (p.sets ? '' : ' disabled') + '>Clear dungeon</button></div>';
+      '<button class="btn primary" data-action="finish"' + (p.sets ? '' : ' disabled') + '>Finish</button></div>';
   }
   function updateBar() { const b = $('#logBar'); if (b) b.innerHTML = barHtml(); }
 
   function viewLog() {
-    const pd = C.planDay(state, today());
-    const startToday = !draft.exercises.length && pd.ex.length
-      ? '<button class="btn block primary" data-action="start-plan" data-day="' + pd.key + '" style="margin-bottom:12px">Load today\'s plan: ' + esc(pd.name) + '</button>' : '';
-    const head = panel('DUNGEON LOG',
-      '<div class="grid2"><label class="field"><span>Date</span><input class="input" type="date" data-field="date" max="' + today() + '" value="' + esc(draft.date) + '"></label>' +
-      '<label class="field"><span>Name</span><input class="input" type="text" data-field="name" maxlength="60" placeholder="Upper A" value="' + esc(draft.name) + '"></label></div>' +
-      '<p class="sub" style="margin:0">Load a plan day for pre-filled sets, or add exercises yourself.</p>');
-    const list = draft.exercises.length ? draft.exercises.map(exCard).join('') : '';
-    return head + startToday + '<div id="exList">' + list + '</div>' +
-      '<button class="btn block" data-action="open-picker">+ Add exercise</button>' +
-      (draft.exercises.length ? '<button class="btn block ghost" data-action="discard-draft" style="margin-top:8px">Discard draft</button>' : '') +
+    const t = today();
+    const pd = C.planDay(state, t);
+    if (!draft.exercises.length) {
+      const mode = state.settings.plan.mode;
+      const others = ['ua', 'la', 'ub', 'lb', 'x'].filter((k) => k !== pd.key).map((k) => {
+        const d = C.PLAN[mode][k];
+        return '<button class="pick" data-action="start-plan" data-day="' + k + '"><span><span class="t">' + esc(d.name) + '</span><br><span class="s">' + esc(d.focus) + '</span></span><span class="chev" aria-hidden="true">›</span></button>';
+      }).join('');
+      const first = pd.ex.length
+        ? panel('TODAY\'S WORKOUT', '<h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + ' · ' + plural(pd.ex.length, 'exercise') + '</p>' +
+          '<button class="btn primary block big" data-action="start-plan" data-day="' + pd.key + '">Start ' + esc(pd.name) + '</button>', 'mission')
+        : panel('RECOVERY DAY', '<h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + '</p>' +
+          '<button class="btn primary block big" data-action="quick" data-part="rest">Log rest day</button>', 'mission');
+      return largeTitle('Workout', 'Weights and reps are filled in for you. Tap ✓ after each set.') + first +
+        panel('OTHER WORKOUTS', others) + '<button class="btn block tinted" data-action="open-picker">+ Single exercise</button>';
+    }
+    const total = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0);
+    const nDone = draft.exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0);
+    const sub = nDone + ' of ' + total + ' sets done' + (draft.date !== t ? ' · ' + esc(fmtDate(draft.date)) : '') + ' · hold + or − to go faster';
+    return largeTitle(draft.name || 'Workout', sub) + '<div id="exList">' + draft.exercises.map(exCard).join('') + '</div>' +
+      '<button class="btn block tinted" data-action="open-picker">+ Add exercise</button>' +
+      '<button class="btn block ghost" data-action="discard-draft" style="margin-top:8px">Discard workout</button>' +
       '<div class="sticky-bar" id="logBar">' + barHtml() + '</div>';
   }
   function findDraftEx(k) { return draft.exercises.find((e) => e.k === k); }
@@ -550,7 +688,7 @@
     const cardio = def.part === 'cardio';
     const sets = last
       ? last.sets.map((s) => (cardio ? { min: String(s.min || ''), km: String(s.km || '') } : { kg: String(s.kg || ''), reps: String(s.reps || '') }))
-      : [cardio ? { min: '', km: '' } : { kg: '', reps: '' }];
+      : [cardio ? { min: '20', km: '' } : { kg: '', reps: '10' }];
     const ex = { k: C.uid('k'), id: def.id, name: def.name, part: def.part, sets };
     if (def.bw) ex.bw = true;
     draft.exercises.push(ex);
@@ -562,8 +700,8 @@
   }
 
   function finish() {
-    const ses = C.sessionFromDraft(draft, Date.now());
-    if (!ses) { toast('Enter at least one set'); return; }
+    const ses = C.sessionFromDraft(doneDraft(), Date.now());
+    if (!ses) { toast('Tap ✓ on the sets you did'); return; }
     const before = C.analyze(state, today());
     state.sessions[ses.id] = ses;
     save();
@@ -609,11 +747,13 @@
   }
   function openFoodSheet() {
     openSheet('Other food',
-      '<div class="sheet-body"><p class="sub mt0">Ate something off the plan? Add it from the label or a calorie app.</p>' +
+      '<div class="sheet-body"><p class="sub mt0">Tap what you ate. Typical portions, so the numbers are estimates.</p><div class="qf-grid">' +
+      QUICK_FOODS.map((q, i) => '<button class="qf" data-action="quick-food" data-i="' + i + '"><span class="t">' + esc(q[0]) + '</span><span class="s">' + q[1] + ' kcal · ' + q[2] + ' g protein</span></button>').join('') +
+      '</div><details class="custom"><summary>Something else</summary>' +
       '<label class="field"><span>What</span><input class="input" id="fName" maxlength="60" autocomplete="off" placeholder="e.g. Chicken wrap"></label>' +
       '<div class="grid2"><label class="field"><span>Calories (kcal)</span><input class="input" id="fKcal" inputmode="numeric" autocomplete="off"></label>' +
       '<label class="field"><span>Protein (g)</span><input class="input" id="fP" inputmode="numeric" autocomplete="off"></label></div>' +
-      '<button class="btn primary block" data-action="add-food">Add</button></div>');
+      '<button class="btn primary block" data-action="add-food">Add</button></details></div>');
   }
 
   /* ---------- sheet / modal ---------- */
@@ -621,7 +761,7 @@
   function openSheet(title, body) {
     lastFocus = document.activeElement;
     sheetEl.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><div class="grab" aria-hidden="true"></div>' +
-      '<div class="sheet-head"><h2 class="sec-title left">[ ' + esc(title.toUpperCase()) + ' ]</h2><button class="icon-btn" data-action="close-sheet" aria-label="Close">✕</button></div>' + body + '</div>';
+      '<div class="sheet-head"><h2 class="sheet-title">' + esc(title) + '</h2><button class="icon-btn close" data-action="close-sheet" aria-label="Close">✕</button></div>' + body + '</div>';
     sheetEl.hidden = false;
     document.body.classList.add('locked');
     const f = $('.sheet [data-action="close-sheet"]');
@@ -727,7 +867,7 @@
       '<span class="prog">' + q.progress + '/' + q.target + '</span><span class="qx">+' + C.XP.weeklyQuest + '</span></div>').join('') +
       '<div class="row between bonus"><span class="sub">All three for +' + C.XP.weeklyAll + ' XP</span><span class="num">' + w.doneCount + ' / 3</span></div>' +
       '<p class="countdown">WEEK ' + esc(fmtShort(ws)) + ' – ' + esc(fmtShort(C.addDays(ws, 6))) + ' · RESETS MONDAY</p>';
-    return (a.streak.lost ? penaltyPanel() : '') +
+    return largeTitle('Quests', 'Every quest +' + C.XP.dailyQuest + ' XP', '<button class="btn small ghost" data-tab="home">‹ Today</button>') + (a.streak.lost ? penaltyPanel() : '') +
       panel('DAILY QUESTS', '<p class="sub qintro">Every quest +' + C.XP.dailyQuest + ' XP. Automatic quests tick themselves from your plan, food and weigh-in.</p>' + daily, '', editBtn) +
       panel('WEEKLY QUESTS', weekly);
   }
@@ -818,8 +958,9 @@
       ['Cardio min', Math.round(T.cardioMin)], ['Weigh-ins', Object.keys(state.weights).length], ['Longest streak', a.streak.longest],
       ['Quests done', T.dailyDone], ['Quick logs', T.quick], ['Rank', a.rank.rank]
     ].map((x) => '<div class="tile"><div class="v">' + esc(x[1]) + '</div><div class="k">' + x[0] + '</div></div>').join('');
-    return panel('BODYWEIGHT', weightChart(), '', '<button class="btn small ghost" data-tab="history">History</button>') +
-      skillPanel + parts + heatPanel + weeksPanel + panel('LIFETIME', '<div class="tiles">' + tiles + '</div>');
+    return largeTitle('Stats', '', '<button class="btn small ghost" data-tab="history">History ›</button>') + statusWindow() +
+      panel('BODYWEIGHT', weightChart()) + skillPanel + recentClears() + parts + heatPanel + weeksPanel + attributes() +
+      panel('LIFETIME', '<div class="tiles">' + tiles + '</div>');
   }
   function wireStats() {
     const sel = $('#skillSel');
@@ -874,8 +1015,8 @@
   /* ================= HISTORY ================= */
   function viewHistory() {
     const list = C.sortedSessions(state).reverse();
-    const back = '<button class="btn small ghost" data-tab="stats">← Stats</button>';
-    if (!list.length) return panel('HISTORY', '<p class="empty">No sessions yet.</p>', '', back);
+    const back = largeTitle('History', '', '<button class="btn small ghost" data-tab="stats">‹ Stats</button>');
+    if (!list.length) return back + panel('', '<p class="empty">No sessions yet.</p>');
     let html = '', month = '';
     for (const ses of list) {
       const m = C.parseKey(ses.date).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
@@ -904,27 +1045,28 @@
       }
       html += '</div>';
     }
-    return panel('HISTORY', '<p class="sub mt0">' + (list.length === 1 ? '1 entry' : list.length + ' entries') + ' · tap to expand</p>', '', back) + html;
+    return back + '<p class="sub">' + (list.length === 1 ? '1 entry' : list.length + ' entries') + ' · tap to open</p>' + html;
   }
 
   /* ================= SETTINGS ================= */
   function openSettings() {
     const st = state.settings, p = st.profile;
+    const row = (label, ctl) => '<div class="form-row"><span>' + label + '</span>' + ctl + '</div>';
     openSheet('Settings',
       '<div class="sheet-body">' +
-      '<label class="field"><span>Hunter name</span><input class="input" id="setName" maxlength="40" value="' + esc(st.name) + '" autocomplete="off"></label>' +
-      '<div class="grid2"><label class="field"><span>Height (cm)</span><input class="input" id="setHeight" inputmode="decimal" value="' + esc(p.height) + '"></label>' +
-      '<label class="field"><span>Age</span><input class="input" id="setAge" inputmode="numeric" value="' + esc(p.age) + '"></label></div>' +
-      '<label class="field"><span>Sex</span><select class="input" id="setSex"><option value="male"' + (p.sex === 'male' ? ' selected' : '') + '>Male</option><option value="female"' + (p.sex === 'female' ? ' selected' : '') + '>Female</option></select></label>' +
+      '<label class="field"><span>Name</span><input class="input" id="setName" maxlength="40" value="' + esc(st.name) + '" autocomplete="off"></label>' +
+      row('Height', stepper('set-h', 'cm', 'Height')) +
+      row('Age', stepper('set-age', '', 'Age')) +
+      row('Sex', seg('set', 'sex', p.sex, [['male', 'Male'], ['female', 'Female']], 'Sex')) +
       '<p class="sub">Used for your calorie target. Your weight comes from the daily weigh-in.</p>' +
-      '<button class="btn small" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
-      '<h3 class="sec-title left small">[ BACKUP ]</h3>' +
-      '<div class="row"><button class="btn small" data-action="show-backup">Show backup JSON</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
+      '<button class="btn small tinted" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
+      '<h3 class="sheet-sub">Backup</h3>' +
+      '<div class="row"><button class="btn small" data-action="show-backup">Show backup</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
       '<div id="backupBox"></div>' +
-      '<h3 class="sec-title left small">[ RESTORE ]</h3>' +
+      '<h3 class="sheet-sub">Restore</h3>' +
       '<textarea class="input" id="restoreTxt" placeholder="Paste backup JSON here" aria-label="Backup JSON to restore"></textarea>' +
       '<button class="btn block danger" data-action="restore" style="margin-top:8px">Restore from JSON</button>' +
-      '<p class="sub center">Data stays on this device (localStorage).</p></div>');
+      '<p class="sub center">Data stays on this device.</p></div>');
   }
   function backupJson() { return JSON.stringify(state, null, 1); }
 
@@ -935,29 +1077,69 @@
     if (e.target === sheetEl) { closeSheet(); render(); return; }
     const tabBtn = e.target.closest('[data-tab]');
     if (tabBtn) { if (!sheetEl.hidden) closeSheet(); setTab(tabBtn.dataset.tab); return; }
+    const stepBtn = e.target.closest('[data-step]');
+    if (stepBtn) { if (Date.now() - lastPointerStep > 500) doStep(stepBtn.dataset.id, Number(stepBtn.dataset.step)); return; }
     const el = e.target.closest('[data-action]');
     if (!el || el.disabled) return;
     const act = el.dataset.action;
     const t = today();
     switch (act) {
       case 'setup': {
-        const kg = C.num(($('#suKg').value || '').replace(',', '.'));
-        const h = C.num(($('#suHeight').value || '').replace(',', '.'));
-        const age = C.num($('#suAge').value);
-        if (!(kg >= 20 && kg <= 400)) { toast('Enter your weight in kg'); $('#suKg').focus(); return; }
-        if (!(h >= 120 && h <= 230)) { toast('Enter your height in cm'); $('#suHeight').focus(); return; }
-        if (!(age >= 13 && age <= 100)) { toast('Enter your age'); $('#suAge').focus(); return; }
+        const u = ui.su;
+        ui.weighKg = null;
         mutate(() => {
           const s = state.settings;
-          const nm = $('#suName').value.trim().slice(0, 40);
-          if (nm) s.name = nm;
-          s.profile = { height: C.round(h, 1), age: Math.round(age), sex: $('#suSex').value === 'female' ? 'female' : 'male', done: true };
-          s.plan.mode = $('#suMode').value === 'home' ? 'home' : 'gym';
-          s.plan.phase = C.PHASES[$('#suPhase').value] ? $('#suPhase').value : 'cut';
+          s.profile = { height: C.round(u.h, 1), age: Math.round(u.age), sex: u.sex === 'female' ? 'female' : 'male', done: true };
+          s.plan.mode = u.mode === 'home' ? 'home' : 'gym';
+          s.plan.phase = C.PHASES[u.phase] ? u.phase : 'cut';
           s.plan.start = t;
-          C.setWeight(state, t, kg);
+          C.setWeight(state, t, u.kg);
         });
         toast('The plan begins. Week 1.');
+        window.scrollTo(0, 0);
+        break;
+      }
+      case 'su': ui.su[el.dataset.k] = el.dataset.v; render(); break;
+      case 'set':
+        if (el.dataset.k === 'sex') state.settings.profile.sex = el.dataset.v === 'female' ? 'female' : 'male';
+        save();
+        $$('[data-action="set"][data-k="' + el.dataset.k + '"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === el.dataset.v)));
+        break;
+      case 'quick-food': {
+        const q = QUICK_FOODS[Number(el.dataset.i)];
+        if (!q) return;
+        closeSheet();
+        mutate(() => C.addFood(state, t, { name: q[0], kcal: q[1], p: q[2] }, targets()));
+        toast('Added · ' + q[0]);
+        break;
+      }
+      case 'set-done':
+      case 'ex-done': {
+        const ex = findDraftEx(el.dataset.k);
+        if (!ex) return;
+        const fill = (x) => {
+          if (ex.part === 'cardio') { if (!C.num(x.min) && !C.num(x.km)) x.min = '20'; }
+          else if (!C.num(x.reps)) x.reps = ex.target && ex.target.lo !== 'max' ? String(ex.target.lo) : '10';
+        };
+        if (act === 'set-done') {
+          const x = ex.sets[Number(el.dataset.i)];
+          if (!x) return;
+          x.done = !x.done;
+          if (x.done) fill(x);
+        } else {
+          const all = ex.sets.every((x) => x.done);
+          ex.sets.forEach((x) => { x.done = !all; if (!all) fill(x); });
+        }
+        saveDraft(); render();
+        const nowAll = ex.sets.every((x) => x.done);
+        const sel = act === 'set-done' ? '[data-action="set-done"][data-k="' + CSS.escape(ex.k) + '"][data-i="' + el.dataset.i + '"]' : '[data-action="ex-done"][data-k="' + CSS.escape(ex.k) + '"]';
+        const b = $(sel); if (b) b.focus({ preventScroll: true });
+        if (nowAll) {
+          const next = draft.exercises.slice(draft.exercises.indexOf(ex) + 1).find((x) => !x.sets.every((y) => y.done));
+          const card = next && $('[data-card="' + CSS.escape(next.k) + '"]');
+          if (card) setTimeout(() => card.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 150);
+          else if (!next) toast('All sets done · tap Finish');
+        }
         break;
       }
       case 'quick': {
@@ -991,10 +1173,10 @@
       }
       case 'food-del': mutate(() => C.removeFood(state, t, el.dataset.id)); break;
       case 'weigh': {
-        const kg = C.num(($('#wKg').value || '').replace(',', '.'));
-        if (!(kg >= 20 && kg <= 400)) { toast('Enter your weight in kg'); $('#wKg').focus(); return; }
+        const kg = C.round(ui.weighKg, 1);
+        if (!(kg >= 20 && kg <= 400)) return;
         mutate(() => C.setWeight(state, t, kg));
-        toast('Weight logged · ' + C.round(kg, 1) + ' kg');
+        toast('Weight saved · ' + kg + ' kg');
         break;
       }
       case 'phase':
@@ -1056,7 +1238,7 @@
         const ex = findDraftEx(el.dataset.k);
         if (!ex) return;
         const prev = ex.sets[ex.sets.length - 1];
-        ex.sets.push(prev ? Object.assign({}, prev) : ex.part === 'cardio' ? { min: '', km: '' } : { kg: '', reps: '' });
+        ex.sets.push(prev ? Object.assign({}, prev, { done: false }) : ex.part === 'cardio' ? { min: '20', km: '' } : { kg: '', reps: '10' });
         saveDraft(); render();
         break;
       }
@@ -1182,7 +1364,6 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.id === 'wKg') { e.preventDefault(); $('[data-action="weigh"]').click(); return; }
     if (e.key !== 'Escape') return;
     if (!modalEl.hidden) nextModal();
     else if (!sheetEl.hidden) { closeSheet(); render(); }

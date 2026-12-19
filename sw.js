@@ -1,10 +1,8 @@
 /* The System — offline cache. Bump VERSION when files change. */
-const VERSION = 'system-gym-v4';
+const VERSION = 'system-gym-v5';
 const FILES = [
   './', 'index.html', 'styles.css', 'core.js', 'app.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  'fonts/Barlow-400.woff2', 'fonts/Barlow-500.woff2', 'fonts/Barlow-600.woff2',
-  'fonts/ChakraPetch-500.woff2', 'fonts/ChakraPetch-600.woff2', 'fonts/ChakraPetch-700.woff2'
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (e) => {
@@ -20,7 +18,7 @@ self.addEventListener('activate', (e) => {
 });
 
 // Stale-while-revalidate: answer from cache instantly, refresh in the background.
-// Everything (fonts included) is same-origin and precached at install.
+// Everything is same-origin and precached at install.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;

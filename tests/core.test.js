@@ -298,6 +298,7 @@ test('plan days, prescriptions and progression', () => {
   assert.equal(d.planDay, 'ua');
   assert.equal(d.exercises[0].id, 'bench');
   assert.equal(d.exercises[0].sets.length, 4);
+  assert.deepEqual(d.exercises[0].sets[0], { kg: '', reps: '6' }); // first time: reps pre-filled
   // last bench: 4 × 8 at 60 kg -> top of 6–8 hit -> +2.5 kg, reps back to 6
   s.sessions.x = session('x', '2026-12-14', [strength('bench', 'Barbell Bench Press', 'chest', [1, 2, 3, 4].map(() => ({ kg: 60, reps: 8 })))]);
   d = C.planDraft(s, '2026-12-21', 'ua');

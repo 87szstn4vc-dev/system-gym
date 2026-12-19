@@ -12,7 +12,7 @@ Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statical
   Recipe kcal/protein are computed from `NUTR` at load; every ingredient with a quantity needs a `NUTR` entry (a test checks it). Keep each menu day within ~100 kcal of the weekly average and ≥190 g protein. Keep the ids of existing recipes stable (they are stored in `food[date].done`).
 - `app.js` – UI: rendering, event delegation, localStorage. Depends on `core.js`.
 - `sw.js` – offline cache (stale-while-revalidate, everything precached at install). **Bump `VERSION` whenever any cached file changes.**
-- `fonts/` – bundled Barlow 400/500/600 and Chakra Petch 500/600/700 (latin woff2, SIL OFL; licenses alongside). No external requests: keep it that way so the app works fully offline. A new weight needs a file, an `@font-face` in styles.css and an entry in `sw.js` FILES.
+- Fonts: the system font stack (San Francisco on iPhone). No font files and no external requests, so the app works fully offline.
 - `manifest.webmanifest`, `icons/` (192, 512, 180 apple-touch).
 - `tests/core.test.js` – Node tests for core.js.
 
@@ -20,8 +20,12 @@ Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statical
 - Test: `node --test tests/core.test.js`
 - Local run: `python3 -m http.server 8000` then open http://localhost:8000
 
+## UI rules
+- Apple-style: iOS dark colours, large titles, rounded cards, sentence-case headings. No typing for everyday use: numbers use `stepper()` (tap or hold − / +, see `stepDef`), choices use `seg()`, sets are ticked with ✓ and only ticked sets are saved.
+- Tab bar: Today, Plan, Food, Workout, Stats. Quests (from the level row on Today) and History (from Stats) are sub-views.
+
 ## Tabs
-Home (status, today's mission, fuel, weigh-in, week, one-tap log) · Plan (phase, targets, weekly calorie advice, Gym/Home training) · Food (fuel, weekly menu with day picker + recipes, shopping list for the whole week, kitchen kit, swaps) · Log · Quests · Stats (bodyweight chart; History is a sub-view).
+Today (activity rings for calories/protein/workout, level row → Quests, today's workout, meals, weigh-in stepper, week, quick log) · Plan (phase, targets, weekly calorie advice, Gym/Home training) · Food (meals, weekly menu with day picker + recipes, one-tap other foods, shopping list, kitchen kit, swaps) · Workout (pre-filled sets with steppers and ✓) · Stats (status, bodyweight, skills, recent clears, attributes; History is a sub-view).
 
 ## Data (localStorage key `system.gym.v1`)
 `{ version, sessions: {id: session}, qlog: {"YYYY-MM-DD": {done: [questId], total}}, food: {date: {done: [mealId], extra: [{id,name,kcal,p}], target: {kcal,p}}}, weights: {date: kg}, settings: {name, bodyweight, quests, customExercises, profile: {height, age, sex, done}, plan: {mode, phase, start, kcalAdjust, adjustedAt}} }`

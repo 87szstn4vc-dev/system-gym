@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>The System gym tracker</title>
   <meta name="description" content="A goal-driven gym and food plan styled like a hunter's System status window: daily mission, recipes, shopping list, weigh-ins and quests.">
-  <meta name="theme-color" content="#0b0b0e">
+  <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -14,14 +14,12 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-  <link rel="preload" href="fonts/ChakraPetch-600.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/Barlow-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
   <header class="topbar">
-    <div class="brand"><span class="brand-hex" aria-hidden="true"></span><span>THE SYSTEM</span></div>
+    <div class="brand"><span class="brand-hex" aria-hidden="true"></span><span>The System</span></div>
     <div class="topbar-right">
       <span class="top-level" id="topLevel" aria-live="polite"></span>
       <button class="icon-btn" id="settingsBtn" data-action="open-settings" aria-label="Settings">
@@ -33,9 +31,9 @@
   <main id="main" tabindex="-1"></main>
 
   <nav class="tabbar" aria-label="Sections">
-    <button class="tab" data-tab="home" aria-label="Home">
+    <button class="tab" data-tab="home" aria-label="Today">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8l3.5 2v4L12 16l-3.5-2v-4z" fill="currentColor"/></svg>
-      <span>Home</span>
+      <span>Today</span>
     </button>
     <button class="tab" data-tab="plan" aria-label="Plan">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>
@@ -45,13 +43,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18a9 9 0 0 1-18 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 3c-1 1.5 1 2.5 0 4M13 3c-1 1.5 1 2.5 0 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       <span>Food</span>
     </button>
-    <button class="tab" data-tab="log" aria-label="Log">
+    <button class="tab" data-tab="log" aria-label="Workout">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h3v4H3zM18 10h3v4h-3zM6 7h3v10H6zM15 7h3v10h-3zM9 11h6v2H9z" fill="currentColor"/></svg>
-      <span>Log</span>
-    </button>
-    <button class="tab" data-tab="quests" aria-label="Quests">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8 9 1.5 1.5L12 8M8 15l1.5 1.5L12 14M14 9.5h3M14 15.5h3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-      <span>Quests</span>
+      <span>Workout</span>
     </button>
     <button class="tab" data-tab="stats" aria-label="Stats">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>

@@ -673,7 +673,8 @@
   function prescribe(state, t, mode, beforeDate) {
     const def = findExercise(state, t.id) || { id: t.id, name: t.id, part: 'chest' };
     const last = lastPerformance(state, t.id, beforeDate);
-    const blank = () => ({ kg: '', reps: '' });
+    // first time: reps pre-filled with the bottom of the range, so a set can be ticked without typing
+    const blank = () => ({ kg: '', reps: t.lo === 'max' ? '10' : String(t.lo) });
     if (!last) return { def, sets: Array.from({ length: t.sets }, blank), hint: '', last: null };
     const ls = last.sets;
     const sets = Array.from({ length: t.sets }, (_, i) => {
