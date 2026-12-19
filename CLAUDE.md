@@ -8,7 +8,8 @@ Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statical
 - `styles.css` – single dark, minimal theme. Recolor the whole app with `--accent` (and `--accent-soft`, heatmap rgba values).
 - `core.js` – **pure logic only** (no DOM, no storage). UMD: `window.Core` in the browser, `require()` in Node.
 - `app.js` – UI: rendering, event delegation, localStorage. Depends on `core.js`.
-- `sw.js` – offline cache (stale-while-revalidate, also caches Google Fonts). **Bump `VERSION` whenever any cached file changes.**
+- `sw.js` – offline cache (stale-while-revalidate, everything precached at install). **Bump `VERSION` whenever any cached file changes.**
+- `fonts/` – bundled Barlow 400/500/600 and Chakra Petch 500/600/700 (latin woff2, SIL OFL; licenses alongside). No external requests: keep it that way so the app works fully offline. A new weight needs a file, an `@font-face` in styles.css and an entry in `sw.js` FILES.
 - `manifest.webmanifest`, `icons/` (192, 512, 180 apple-touch).
 - `tests/core.test.js` – Node tests for core.js.
 

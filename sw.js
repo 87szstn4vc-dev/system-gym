@@ -1,8 +1,10 @@
 /* The System — offline cache. Bump VERSION when files change. */
-const VERSION = 'system-gym-v1';
+const VERSION = 'system-gym-v2';
 const FILES = [
   './', 'index.html', 'styles.css', 'core.js', 'app.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  'fonts/Barlow-400.woff2', 'fonts/Barlow-500.woff2', 'fonts/Barlow-600.woff2',
+  'fonts/ChakraPetch-500.woff2', 'fonts/ChakraPetch-600.woff2', 'fonts/ChakraPetch-700.woff2'
 ];
 
 self.addEventListener('install', (e) => {
@@ -18,21 +20,19 @@ self.addEventListener('activate', (e) => {
 });
 
 // Stale-while-revalidate: answer from cache instantly, refresh in the background.
-// Google Fonts are cached the same way on first use so they work offline too.
+// Everything (fonts included) is same-origin and precached at install.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const sameOrigin = url.origin === self.location.origin;
-  const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-  if (!sameOrigin && !fonts) return;
+  if (url.origin !== self.location.origin) return;
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
       const key = req.mode === 'navigate' ? 'index.html' : req;
       const cached = await cache.match(key, { ignoreSearch: req.mode === 'navigate' });
       const network = fetch(req)
         .then((res) => {
-          if (res && (res.ok || res.type === 'opaque')) cache.put(key, res.clone());
+          if (res && res.ok) cache.put(key, res.clone());
           return res;
         })
         .catch(() => cached);
