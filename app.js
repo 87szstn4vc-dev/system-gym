@@ -175,6 +175,7 @@
   window.addEventListener('blur', stopHold);
 
   function chip(p) { return '<span class="chip p-' + p + '">' + esc(C.PART_LABEL[p]) + '</span>'; }
+  function pic(id, cls) { return window.Pics ? window.Pics.svg(C.findExercise(state, id) || { id }, cls) : ''; }
   function exName(id) { const d = C.findExercise(state, id); return d ? d.name : id; }
   function sessionTitle(ses) {
     if (ses.quick) return ses.rest ? 'Rest day' : 'Quick log';
@@ -337,7 +338,7 @@
     let body = '<div class="row between"><div><h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + '</p></div>' +
       (pd.ex.length ? '<span class="tag">' + mode + '</span>' : '') + '</div>';
     if (pd.ex.length) {
-      body += '<ul class="ex-list">' + pd.ex.map((t) => '<li><span>' + esc(exName(t.id)) + '</span><span>' + esc(C.targetText(t)) + '</span></li>').join('') + '</ul>';
+      body += '<ul class="ex-list">' + pd.ex.map((t) => '<li><span class="exn">' + pic(t.id, 'sm') + esc(exName(t.id)) + '</span><span>' + esc(C.targetText(t)) + '</span></li>').join('') + '</ul>';
       if (done) body += '<p class="cleared">Mission cleared</p><button class="btn block ghost" data-action="start-plan" data-day="' + pd.key + '">Log it again</button>';
       else {
         const cont = draft.planDay === pd.key && draft.date === a.today && draft.exercises.length;
@@ -527,7 +528,7 @@
     const days = ['ua', 'la', 'ub', 'lb', 'x'].map((k) => {
       const d = C.PLAN[s.plan.mode][k];
       return '<div class="pday"><h3>' + esc(d.name) + '<small>' + esc(d.focus) + '</small></h3><ul class="ex-list">' +
-        d.ex.map((t2) => '<li><span>' + esc(exName(t2.id)) + '</span><span>' + esc(C.targetText(t2)) + '</span></li>').join('') + '</ul>' +
+        d.ex.map((t2) => '<li><span class="exn">' + pic(t2.id, 'sm') + esc(exName(t2.id)) + '</span><span>' + esc(C.targetText(t2)) + '</span></li>').join('') + '</ul>' +
         '<button class="btn small block" data-action="start-plan" data-day="' + k + '">' + (ui.armStart === k ? 'Replace your current draft?' : 'Start ' + esc(d.name)) + '</button></div>';
     }).join('');
     const training = panel('TRAINING',
@@ -612,7 +613,7 @@
       stepper('s:' + ex.k + ':' + i + ':' + f2, u2, 'Set ' + (i + 1) + ' ' + u2, 'sm') +
       '<button class="tick" data-action="set-done" data-k="' + k + '" data-i="' + i + '" aria-pressed="' + !!x.done + '" aria-label="Set ' + (i + 1) + ' done">✓</button></div>').join('');
     return '<section class="panel ex-card' + (all ? ' all' : '') + '" data-card="' + k + '">' +
-      '<div class="ex-head"><div><div class="ex-name">' + esc(ex.name) + '</div><div class="sub">' +
+      '<div class="ex-head">' + (window.Pics ? window.Pics.svg(ex) : '') + '<div class="ex-title"><div class="ex-name">' + esc(ex.name) + '</div><div class="sub">' +
       (tg ? 'Target ' + esc(C.targetText(tg)) : C.PART_LABEL[ex.part]) + ' · ' + nDone + '/' + ex.sets.length + ' done</div></div>' +
       '<button class="btn small ' + (all ? 'tinted' : 'primary') + '" data-action="ex-done" data-k="' + k + '">' + (all ? 'Undo' : 'All done ✓') + '</button></div>' +
       (ex.hint ? '<div class="hint">↑ ' + esc(ex.hint) + '</div>' : '') +
@@ -812,7 +813,7 @@
     if (!list.length) return '<p class="empty">No match. Create it below.</p>';
     return list.map((e) => {
       const last = C.lastPerformance(state, C.exKey(e));
-      return '<button class="pick" data-action="pick" data-id="' + esc(e.id) + '"><span><span class="t">' + esc(e.name) + '</span><br><span class="s">' +
+      return '<button class="pick" data-action="pick" data-id="' + esc(e.id) + '">' + (window.Pics ? window.Pics.svg(e, 'sm') : '') + '<span class="pick-t"><span class="t">' + esc(e.name) + '</span><br><span class="s">' +
         C.PART_LABEL[e.part] + (e.bw ? ' · bodyweight' : '') + (e.custom ? ' · custom' : '') + '</span></span><span class="s">' +
         (last ? esc(fmtDate(last.date)) : '') + '</span></button>';
     }).join('');

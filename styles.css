@@ -520,3 +520,22 @@ label.field > span { font: 500 13px var(--body); }
 body.has-rest main.has-bar { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 270px); }
 body.has-rest .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 240px); }
 .rest-btns .btn:not(.tinted) { background: rgba(118, 118, 128, 0.24); }
+
+/* exercise pictures */
+.pic { flex: none; width: 64px; height: 48px; border-radius: 10px; background: var(--surface-2); }
+.pic.sm { width: 40px; height: 30px; border-radius: 7px; }
+.pic polyline, .pic path, .pic circle { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pic .pb { stroke: var(--text); stroke-width: 4; }
+.pic .ph { fill: var(--text); }
+.pic .pp { stroke: var(--accent); stroke-width: 3; }
+.pic .ppf { fill: var(--accent); stroke: none; }
+.pic polyline.pf { stroke: var(--dim); stroke-width: 2.5; }
+.pic rect.pf { fill: var(--dim); }
+.ex-head { align-items: center; gap: 12px; }
+.ex-title { flex: 1; min-width: 0; }
+.ex-list .exn { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ex-list li { align-items: center; }
+.pick { justify-content: flex-start; gap: 12px; }
+.pick-t { flex: 1; min-width: 0; }
+.recipe .pic, .pick .s:last-child { flex: none; }
+.ex-head > .pic { width: 80px; height: 60px; border-radius: 12px; }

@@ -399,3 +399,14 @@ test('rest timer length follows the rep target', () => {
   const d = C.planDraft(C.emptyState(), '2026-12-21', 'ua');
   assert.equal(C.restSeconds(d.exercises[0]), 150); // bench 4 × 6–8
 });
+
+test('every exercise has a picture', () => {
+  const Pics = require('../pics.js');
+  for (const e of C.LIBRARY) {
+    assert.ok(Pics.BY_ID[e.id], 'no picture mapped for ' + e.id);
+    assert.ok(Pics.names.includes(Pics.pick(e)), e.id);
+    assert.match(Pics.svg(e), /^<svg class="pic[^>]*viewBox="0 0 80 60"/);
+  }
+  assert.equal(Pics.pick({ id: 'cx1', name: 'Cable lateral raise', part: 'shoulders' }), 'raise-side');
+  assert.equal(Pics.pick({ id: 'cx2', name: 'Mystery move', part: 'legs' }), 'squat');
+});
