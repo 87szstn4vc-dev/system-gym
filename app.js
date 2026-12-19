@@ -12,6 +12,7 @@
   const modalEl = $('#modal');
   const TAB_KEY = 'system.gym.tab';
   const SHOP_KEY = 'system.gym.shop.v1';
+  const SOUND_KEY = 'system.gym.sound';
   const TABS = ['home', 'plan', 'food', 'log', 'quests', 'stats', 'history'];
   const ATTR_INFO = {
     STR: 'Best estimated 1RMs', END: 'Volume & training days', AGI: 'Cardio minutes',
@@ -205,6 +206,7 @@
     $$('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === navTab ? 'page' : 'false'));
     main.classList.toggle('has-bar', tab === 'log');
     document.body.classList.toggle('has-bar', tab === 'log');
+    document.body.classList.toggle('has-rest', tab === 'log' && !!draft.rest);
     main.innerHTML = VIEWS[tab]();
     if (tab === 'stats') wireStats();
   }
@@ -619,6 +621,89 @@
       (ex.sets.length > 1 ? '<button class="btn small ghost" data-action="remove-set" data-k="' + k + '" data-i="' + (ex.sets.length - 1) + '">− Set</button>' : '') +
       '<button class="btn small ghost" data-action="remove-ex" data-k="' + k + '">Remove</button></div></section>';
   }
+  /* ---------- rest timer (state lives in draft.rest = { end, total } so it survives closing the app) ---------- */
+  function fmtClock(sec) { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+  function restLeft() { return draft.rest ? (draft.rest.end - Date.now()) / 1000 : 0; }
+  function nextSet() {
+    for (const ex of draft.exercises) {
+      const i = ex.sets.findIndex((x) => !x.done);
+      if (i < 0) continue;
+      const x = ex.sets[i];
+      const what = ex.part === 'cardio' ? (C.num(x.min) || '–') + ' min'
+        : (C.num(x.kg) ? C.fmtNum(C.num(x.kg)) + ' kg × ' : ex.bw ? 'bodyweight × ' : '') + (C.num(x.reps) || '–') + (C.num(x.kg) || ex.bw ? '' : ' reps');
+      return ex.name + ' · set ' + (i + 1) + ' · ' + what;
+    }
+    return '';
+  }
+  function soundOn() { return localStorage.getItem(SOUND_KEY) !== 'off'; }
+  let actx = null;
+  function ensureAudio() { // must run inside a tap so iOS allows sound later
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+    } catch (e) { actx = null; }
+  }
+  function beep() {
+    if (!actx || !soundOn()) return;
+    const t0 = actx.currentTime;
+    [0, 0.25, 0.5].forEach((d, i) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = i === 2 ? 1320 : 880;
+      g.gain.setValueAtTime(0.0001, t0 + d);
+      g.gain.exponentialRampToValueAtTime(0.3, t0 + d + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.18);
+      o.connect(g); g.connect(actx.destination);
+      o.start(t0 + d); o.stop(t0 + d + 0.2);
+    });
+  }
+  let wake = null;
+  async function keepAwake(on) { // keep the screen on while resting, where the browser allows it
+    try {
+      if (on && !wake && navigator.wakeLock && !document.hidden) {
+        wake = await navigator.wakeLock.request('screen');
+        wake.addEventListener('release', () => { wake = null; });
+      } else if (!on && wake) { const w = wake; wake = null; await w.release(); }
+    } catch (e) { wake = null; }
+  }
+  function startRest(ex) {
+    const secs = C.restSeconds(ex);
+    if (!secs || !nextSet()) { stopRest(); return; }
+    draft.rest = { end: Date.now() + secs * 1000, total: secs };
+    saveDraft();
+    keepAwake(true);
+  }
+  function stopRest() {
+    if (draft.rest) { draft.rest = null; saveDraft(); }
+    keepAwake(false);
+  }
+  function restHtml() {
+    if (!draft.rest) return '';
+    const left = restLeft();
+    const next = nextSet();
+    return '<div class="rest-row" role="timer" aria-label="Rest timer">' +
+      '<div class="rest-main"><span class="rest-l">Rest</span><b class="rest-t" id="restTime">' + fmtClock(left) + '</b>' +
+      (next ? '<span class="rest-next">Next: ' + esc(next) + '</span>' : '') + '</div>' +
+      '<div class="rest-btns"><button class="btn small" data-action="rest-adj" data-d="-15" aria-label="15 seconds less">−15s</button>' +
+      '<button class="btn small" data-action="rest-adj" data-d="15" aria-label="15 seconds more">+15s</button>' +
+      '<button class="btn small tinted" data-action="rest-skip">Skip</button></div>' +
+      '<div class="rest-bar"><i id="restBar" style="width:' + Math.max(0, Math.min(100, (left / draft.rest.total) * 100)).toFixed(1) + '%"></i></div></div>';
+  }
+  setInterval(() => {
+    if (!draft.rest) return;
+    const left = restLeft();
+    if (left <= 0) {
+      const fresh = left > -5; // only ring if we are on time (not when coming back much later)
+      stopRest();
+      if (fresh) { beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+      updateBar();
+      const next = nextSet();
+      toast(next ? 'Rest over · ' + next.split(' · ').slice(0, 2).join(' · ') : 'Rest over');
+      return;
+    }
+    const t = $('#restTime'); if (t) t.textContent = fmtClock(left);
+    const b = $('#restBar'); if (b) b.style.width = Math.min(100, (left / draft.rest.total) * 100).toFixed(1) + '%';
+  }, 250);
+
   /** The draft with only the ticked sets: that is what gets saved. */
   function doneDraft() {
     return Object.assign({}, draft, { exercises: draft.exercises.map((ex) => Object.assign({}, ex, { sets: ex.sets.filter((x) => x.done) })) });
@@ -634,14 +719,17 @@
   function barHtml() {
     const p = draftPreview();
     const total = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0);
-    return '<div class="sticky-inner"><div class="bar-stats">' +
+    return restHtml() + '<div class="sticky-inner"><div class="bar-stats">' +
       '<div><span class="n">' + p.sets + '<small>/' + total + '</small></span><span class="l">Sets</span></div>' +
       '<div><span class="n">' + fmtKg(p.volume) + '</span><span class="l">kg</span></div>' +
       '<div><span class="n' + (p.prs ? ' gold' : '') + '">' + p.prs + '</span><span class="l">PR</span></div>' +
       '<div><span class="n accent">+' + p.xp + '</span><span class="l">XP</span></div></div>' +
       '<button class="btn primary" data-action="finish"' + (p.sets ? '' : ' disabled') + '>Finish</button></div>';
   }
-  function updateBar() { const b = $('#logBar'); if (b) b.innerHTML = barHtml(); }
+  function updateBar() {
+    document.body.classList.toggle('has-rest', tab === 'log' && !!draft.rest);
+    const b = $('#logBar'); if (b) b.innerHTML = barHtml();
+  }
 
   function viewLog() {
     const t = today();
@@ -707,6 +795,7 @@
     save();
     const after = C.analyze(state, today());
     const rep = C.finishReport(before, after, ses);
+    keepAwake(false);
     draft = newDraft();
     saveDraft();
     render();
@@ -1059,6 +1148,7 @@
       row('Age', stepper('set-age', '', 'Age')) +
       row('Sex', seg('set', 'sex', p.sex, [['male', 'Male'], ['female', 'Female']], 'Sex')) +
       '<p class="sub">Used for your calorie target. Your weight comes from the daily weigh-in.</p>' +
+      row('Rest timer sound', seg('set', 'sound', soundOn() ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], 'Rest timer sound')) +
       '<button class="btn small tinted" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
       '<h3 class="sheet-sub">Backup</h3>' +
       '<div class="row"><button class="btn small" data-action="show-backup">Show backup</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
@@ -1102,6 +1192,7 @@
       case 'su': ui.su[el.dataset.k] = el.dataset.v; render(); break;
       case 'set':
         if (el.dataset.k === 'sex') state.settings.profile.sex = el.dataset.v === 'female' ? 'female' : 'male';
+        if (el.dataset.k === 'sound') { localStorage.setItem(SOUND_KEY, el.dataset.v); if (el.dataset.v === 'on') { ensureAudio(); beep(); } }
         save();
         $$('[data-action="set"][data-k="' + el.dataset.k + '"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === el.dataset.v)));
         break;
@@ -1121,20 +1212,26 @@
           if (ex.part === 'cardio') { if (!C.num(x.min) && !C.num(x.km)) x.min = '20'; }
           else if (!C.num(x.reps)) x.reps = ex.target && ex.target.lo !== 'max' ? String(ex.target.lo) : '10';
         };
+        ensureAudio();
+        let ticked;
         if (act === 'set-done') {
           const x = ex.sets[Number(el.dataset.i)];
           if (!x) return;
           x.done = !x.done;
+          ticked = x.done;
           if (x.done) fill(x);
         } else {
           const all = ex.sets.every((x) => x.done);
+          ticked = !all;
           ex.sets.forEach((x) => { x.done = !all; if (!all) fill(x); });
         }
+        if (ticked) startRest(ex);
+        else if (!nextSet()) stopRest();
         saveDraft(); render();
         const nowAll = ex.sets.every((x) => x.done);
         const sel = act === 'set-done' ? '[data-action="set-done"][data-k="' + CSS.escape(ex.k) + '"][data-i="' + el.dataset.i + '"]' : '[data-action="ex-done"][data-k="' + CSS.escape(ex.k) + '"]';
         const b = $(sel); if (b) b.focus({ preventScroll: true });
-        if (nowAll) {
+        if (nowAll && !draft.rest) {
           const next = draft.exercises.slice(draft.exercises.indexOf(ex) + 1).find((x) => !x.sets.every((y) => y.done));
           const card = next && $('[data-card="' + CSS.escape(next.k) + '"]');
           if (card) setTimeout(() => card.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 150);
@@ -1255,10 +1352,20 @@
         saveDraft(); render();
         break;
       case 'discard-draft':
-        if (el.dataset.armed) { draft = newDraft(); saveDraft(); render(); toast('Draft discarded'); }
+        if (el.dataset.armed) { keepAwake(false); draft = newDraft(); saveDraft(); render(); toast('Draft discarded'); }
         else { el.dataset.armed = '1'; el.textContent = 'Tap again to discard'; el.classList.add('danger'); }
         break;
       case 'finish': finish(); break;
+      case 'rest-adj':
+        if (draft.rest) {
+          const d = Number(el.dataset.d);
+          draft.rest.end += d * 1000;
+          if (d > 0) draft.rest.total += d;
+          saveDraft();
+          const t2 = $('#restTime'); if (t2) t2.textContent = fmtClock(restLeft());
+        }
+        break;
+      case 'rest-skip': stopRest(); updateBar(); break;
       case 'modal-next': nextModal(); break;
       case 'quest': {
         const id = el.dataset.id;
@@ -1376,6 +1483,7 @@
     if (a && a.today !== today() && !typing() && sheetEl.hidden && modalEl.hidden) render();
   }, 1000);
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && draft.rest) keepAwake(true);
     if (!document.hidden && !typing() && sheetEl.hidden && modalEl.hidden) render();
   });
   window.addEventListener('storage', (e) => {

@@ -657,6 +657,16 @@
     const reps = t.lo === 'max' ? 'max' : t.lo === t.hi ? String(t.lo) : t.lo + '–' + t.hi;
     return t.sets + ' × ' + reps + (t.side ? ' / ' + t.side : '');
   }
+  /**
+   * Rest between sets in seconds, from the rep target (the Plan's rule):
+   * heavy sets (≤ 8 reps) 2½ min, moderate (≤ 12) 90 s, light / high-rep 60 s, max-rep sets 90 s, cardio none.
+   */
+  function restSeconds(ex) {
+    if (!ex || ex.part === 'cardio') return 0;
+    const t = ex.target;
+    if (!t || t.lo === 'max') return 90;
+    return t.lo <= 8 ? 150 : t.lo <= 12 ? 90 : 60;
+  }
   function planDayKey(date) {
     return PLAN_WEEK[(parseKey(date).getDay() + 6) % 7];
   }
@@ -1071,6 +1081,6 @@
     weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
     PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, RECIPES, WEEK_MENU, NUTR, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
     targetText, planDayKey, planDay, prescribe, planDraft, bmr, weightTrend, currentWeight, dietTargets,
-    planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
+    restSeconds, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });

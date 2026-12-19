@@ -388,3 +388,14 @@ test('weekly menu: different every day, balanced, all ingredients known', () => 
   assert.equal(new Set(C.RECIPES.map((m) => m.id)).size, C.RECIPES.length);
   assert.deepEqual([...new Set(C.WEEK_MENU.flat())].sort(), C.RECIPES.map((m) => m.id).sort());
 });
+
+test('rest timer length follows the rep target', () => {
+  assert.equal(C.restSeconds({ part: 'chest', target: { sets: 4, lo: 6, hi: 8 } }), 150);
+  assert.equal(C.restSeconds({ part: 'arms', target: { sets: 3, lo: 10, hi: 12 } }), 90);
+  assert.equal(C.restSeconds({ part: 'shoulders', target: { sets: 4, lo: 15, hi: 20 } }), 60);
+  assert.equal(C.restSeconds({ part: 'chest', target: { sets: 2, lo: 'max', hi: 'max' } }), 90);
+  assert.equal(C.restSeconds({ part: 'back' }), 90);
+  assert.equal(C.restSeconds({ part: 'cardio' }), 0);
+  const d = C.planDraft(C.emptyState(), '2026-12-21', 'ua');
+  assert.equal(C.restSeconds(d.exercises[0]), 150); // bench 4 × 6–8
+});

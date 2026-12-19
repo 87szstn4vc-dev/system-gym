@@ -507,3 +507,16 @@ main { padding-top: 8px; }
 label.field > span { font: 500 13px var(--body); }
 .input { border: 0; background: var(--surface-2); border-radius: 12px; }
 .kv, .level-lbl, .xp-meta, .streak-l, .attr .k, .tile .k, .bars .bl, .countdown, .fl, .wday .wl, .wday .wp, .rest-lbl, .chip, .heat .hl { font-family: var(--body); }
+
+/* rest timer (sits above the Finish bar) */
+.rest-row { position: relative; overflow: hidden; max-width: 600px; margin: 0 auto 8px; padding: 10px 12px 13px; border-radius: 14px; background: var(--surface-2); }
+.rest-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.rest-l { font-weight: 600; color: var(--r3); }
+.rest-t { font: 700 34px/1.05 var(--body); font-variant-numeric: tabular-nums; }
+.rest-next { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.rest-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.rest-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(100, 210, 255, 0.2); }
+.rest-bar i { display: block; height: 100%; background: var(--r3); transition: width 0.25s linear; }
+body.has-rest main.has-bar { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 270px); }
+body.has-rest .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 240px); }
+.rest-btns .btn:not(.tinted) { background: rgba(118, 118, 128, 0.24); }
