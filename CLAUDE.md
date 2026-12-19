@@ -1,14 +1,15 @@
 # The System gym tracker
 
 Mobile-first installable PWA: a gym log styled like a hunter's "System" status window, built around one goal plan
-(lean + muscular): a 4-day training plan (gym or home), a diet with phases, recipes and a shopping list, daily weigh-ins and quests.
+(lean + muscular): a 4-day training plan (gym or home), a diet with phases, a weekly menu (different meals each day) with recipes and a shopping list, daily weigh-ins and quests.
 Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statically (GitHub Pages).
 
 ## Files
 - `index.html` – shell: top bar, `<main>`, bottom tab bar, sheet/modal/toast containers, iOS meta tags.
 - `styles.css` – single dark, minimal theme. Recolor the whole app with `--accent` (and `--accent-soft`, heatmap rgba values).
 - `core.js` – **pure logic only** (no DOM, no storage). UMD: `window.Core` in the browser, `require()` in Node.
-  Holds the plan data too: `PLAN` (gym/home days), `PLAN_WEEK`, `PHASES`, `MEALS`/`BLOCKS` (recipes with ingredients + steps), `KITCHEN`, `SWAPS`.
+  Holds the plan data too: `PLAN` (gym/home days), `PLAN_WEEK`, `PHASES`, `RECIPES`/`BLOCKS` (recipes with ingredients + steps), `WEEK_MENU` (Mon→Sun recipe ids per slot), `NUTR` (kcal/protein per 100 g·ml or per piece), `KITCHEN`, `SWAPS`.
+  Recipe kcal/protein are computed from `NUTR` at load; every ingredient with a quantity needs a `NUTR` entry (a test checks it). Keep each menu day within ~100 kcal of the weekly average and ≥190 g protein. Keep the ids of existing recipes stable (they are stored in `food[date].done`).
 - `app.js` – UI: rendering, event delegation, localStorage. Depends on `core.js`.
 - `sw.js` – offline cache (stale-while-revalidate, everything precached at install). **Bump `VERSION` whenever any cached file changes.**
 - `fonts/` – bundled Barlow 400/500/600 and Chakra Petch 500/600/700 (latin woff2, SIL OFL; licenses alongside). No external requests: keep it that way so the app works fully offline. A new weight needs a file, an `@font-face` in styles.css and an entry in `sw.js` FILES.
@@ -20,7 +21,7 @@ Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statical
 - Local run: `python3 -m http.server 8000` then open http://localhost:8000
 
 ## Tabs
-Home (status, today's mission, fuel, weigh-in, week, one-tap log) · Plan (phase, targets, weekly calorie advice, Gym/Home training) · Food (fuel, recipes, shopping list, kitchen kit, swaps) · Log · Quests · Stats (bodyweight chart; History is a sub-view).
+Home (status, today's mission, fuel, weigh-in, week, one-tap log) · Plan (phase, targets, weekly calorie advice, Gym/Home training) · Food (fuel, weekly menu with day picker + recipes, shopping list for the whole week, kitchen kit, swaps) · Log · Quests · Stats (bodyweight chart; History is a sub-view).
 
 ## Data (localStorage key `system.gym.v1`)
 `{ version, sessions: {id: session}, qlog: {"YYYY-MM-DD": {done: [questId], total}}, food: {date: {done: [mealId], extra: [{id,name,kcal,p}], target: {kcal,p}}}, weights: {date: kg}, settings: {name, bodyweight, quests, customExercises, profile: {height, age, sex, done}, plan: {mode, phase, start, kcalAdjust, adjustedAt}} }`

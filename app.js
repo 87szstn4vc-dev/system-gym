@@ -23,7 +23,7 @@
   let draft = loadDraft();
   let tab = TABS.includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'home';
   let a = null; // current analysis
-  const ui = { open: {}, recipe: {}, confirmDel: null, skill: null, filter: 'all', query: '', editQuests: false, confirmRestore: false, armStart: null };
+  const ui = { open: {}, recipe: {}, confirmDel: null, skill: null, filter: 'all', query: '', editQuests: false, confirmRestore: false, armStart: null, menuDay: null };
   let modalQueue = [];
 
   /* ---------- storage ---------- */
@@ -235,7 +235,7 @@
   function fuelPanel(full) {
     const t = targets();
     const f = C.foodTotals(state, a.today);
-    const meals = C.planMeals(t.phase);
+    const meals = C.planMeals(t.phase, a.today);
     const items = meals.map((m) => {
       const on = f.done.includes(m.id);
       return '<button class="quest" data-action="food" data-id="' + m.id + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
@@ -440,16 +440,28 @@
   }
   function viewFood() {
     const t = targets();
-    const meals = C.planMeals(t.phase);
-    const recipes = panel('RECIPES', '<p class="sub mt0">One day of the ' + esc(C.PHASES[t.phase].label.toLowerCase()) + ' plan. Weigh food with a kitchen scale for the first weeks.</p>' + meals.map((m) => recipeCard(m, t)).join(''));
+    const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const todayIdx = C.weekdayIndex(a.today);
+    const sel = ui.menuDay == null ? todayIdx : ui.menuDay;
+    const meals = C.planMeals(t.phase, sel);
+    const dayK = meals.reduce((n, m) => n + m.kcal, 0), dayP = meals.reduce((n, m) => n + m.p, 0);
+    const chips = '<div class="days" role="group" aria-label="Day of the week">' + DAYS.map((d, i) =>
+      '<button class="day-chip' + (i === todayIdx ? ' today' : '') + '" data-action="menu-day" data-day="' + i + '" aria-pressed="' + (i === sel) + '">' + d + '</button>').join('') + '</div>';
+    const glance = '<ul class="list glance">' + DAYS.map((d, i) => '<li' + (i === sel ? ' class="sel"' : '') + '><div><div class="t">' + d + (i === todayIdx ? ' <span class="muted">· today</span>' : '') + '</div><div class="s">' +
+      C.dayMenu(i).map((m) => esc(m.title)).join(' · ') + '</div></div></li>').join('') + '</ul>';
+    const recipes = panel('WEEKLY MENU', '<p class="sub mt0">Different meals every day, all close to your ' + esc(C.PHASES[t.phase].label.toLowerCase()) + ' target. Tap a meal for the recipe.</p>' + chips +
+      '<div class="day-total"><span>' + DAYS[sel] + (sel === todayIdx ? ' · today' : '') + '</span><span class="num">' + fmtK(dayK) + ' kcal · ' + dayP + ' g protein</span></div>' +
+      meals.map((m) => recipeCard(m, t)).join('') +
+      '<h4 class="aisle">The week at a glance</h4>' + glance +
+      '<p class="sub">Nutrition is estimated from standard food tables. Weigh food with a kitchen scale for the first weeks.</p>');
     const shop = loadShop();
-    const groups = C.shoppingList(t.phase, 7);
+    const groups = C.shoppingList(t.phase);
     const total = groups.reduce((n, g) => n + g.items.length, 0);
-    const shopBody = '<p class="sub mt0">7 days of the plan. ' + shop.done.length + ' / ' + total + ' in the basket. The list resets every Monday.</p>' +
+    const shopBody = '<p class="sub mt0">Everything for the week\'s menu, Monday to Sunday. ' + shop.done.length + ' / ' + total + ' in the basket. The list resets every Monday.</p>' +
       groups.map((g) => '<h4 class="aisle">' + esc(g.aisle) + '</h4>' + g.items.map((i) => {
         const on = shop.done.includes(i.key);
         return '<button class="quest" data-action="shop" data-key="' + esc(i.key) + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
-          '<span class="ql">' + esc(i.name) + '</span><span class="prog">' + esc(i.text) + '</span></button>';
+          '<span class="ql">' + esc(i.name) + (i.note ? '<br><span class="muted small">' + esc(i.note) + '</span>' : '') + '</span><span class="prog">' + esc(i.text) + '</span></button>';
       }).join('')).join('') +
       (shop.done.length ? '<button class="btn small ghost" data-action="shop-reset">Untick all</button>' : '');
     const kitchen = panel('KITCHEN KIT', '<ul class="list">' + C.KITCHEN.filter((k) => !k.phase || k.phase === t.phase).map((k) =>
@@ -1007,6 +1019,7 @@
       case 'restart-plan':
         state.settings.plan.start = t; save(); closeSheet(); render(); toast('Week 1 starts today');
         break;
+      case 'menu-day': ui.menuDay = Number(el.dataset.day); render(); { const b = $('[data-action="menu-day"][data-day="' + el.dataset.day + '"]'); if (b) b.focus({ preventScroll: true }); } break;
       case 'recipe': ui.recipe[el.dataset.id] = !ui.recipe[el.dataset.id]; render(); { const b = $('[data-action="recipe"][data-id="' + el.dataset.id + '"]'); if (b) b.focus({ preventScroll: true }); } break;
       case 'shop': {
         const s = loadShop();

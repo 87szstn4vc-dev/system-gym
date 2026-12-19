@@ -365,3 +365,12 @@ body.has-bar .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 84px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Weekly menu */
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 4px 0 12px; }
+.day-chip { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--muted); font: 600 13px var(--head); letter-spacing: 0.04em; text-transform: uppercase; padding: 0; }
+.day-chip.today { color: var(--text); border-color: var(--muted); }
+.day-chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.day-total { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 8px; font: 600 13px var(--head); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.glance li.sel .t { color: var(--accent); }
+.ql .small { font-size: 12px; font-weight: 400; }

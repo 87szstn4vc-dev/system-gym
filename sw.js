@@ -1,5 +1,5 @@
 /* The System — offline cache. Bump VERSION when files change. */
-const VERSION = 'system-gym-v3';
+const VERSION = 'system-gym-v4';
 const FILES = [
   './', 'index.html', 'styles.css', 'core.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

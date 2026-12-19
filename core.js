@@ -718,35 +718,141 @@
   };
   const ACTIVITY = 1.55; // training 4–5 days a week
   const I = (name, qty, unit, aisle, note) => ({ name, qty, unit, aisle, note: note || '' });
-  const MEALS = [
-    { id: 'm1', name: 'Breakfast', title: 'Protein oats + eggs', kcal: 665, p: 47, mins: 10,
+  /**
+   * Approximate nutrition: [kcal, protein g] per 100 g / 100 ml, or per piece / slice.
+   * Standard food-table values (raw weights unless noted). Recipe totals are computed from this.
+   */
+  const NUTR = {
+    'Rolled oats': [379, 13.2], 'Whey protein': [400, 80], 'Banana': [105, 1.3], 'Eggs': [72, 6.3],
+    'Egg whites': [52, 10.9], 'Water': [0, 0], 'Chicken breast': [120, 22.5], 'Rice': [360, 6.7],
+    'Mixed vegetables': [40, 2.5], 'Olive oil': [820, 0], 'Greek yogurt 0%': [59, 10.3], 'Berries': [50, 0.8],
+    'Almonds': [579, 21], 'Salmon fillet': [208, 20.4], 'Potatoes': [77, 2], 'Salad leaves, cucumber, tomato': [18, 1],
+    'Lemon': [16, 0.6], 'Wholegrain bread': [100, 5], 'Milk (semi-skimmed)': [47, 3.4], 'Rice cakes': [35, 0.8],
+    'Peanut butter': [588, 25], 'Lean beef mince (5% fat)': [137, 21.4], 'Turkey mince': [114, 23.7],
+    'Pasta': [371, 13], 'Chopped tomatoes (tin)': [24, 1.2], 'Onion': [40, 1.1], 'Tuna (tin, drained)': [116, 25.5],
+    'Tortilla wraps': [180, 5], 'Cottage cheese': [84, 11], 'Pineapple': [50, 0.5], 'Skyr': [63, 11],
+    'Muesli (no added sugar)': [360, 10], 'Cod fillet': [82, 18], 'Sweet potatoes': [86, 1.6], 'Firm tofu': [144, 17.3],
+    'Egg noodles': [384, 14], 'Soy sauce': [53, 8], 'Frozen peas': [81, 5.4], 'Honey': [304, 0.3],
+    'Chicken thighs (boneless, skinless)': [121, 19.7], 'Prawns': [85, 20], 'Spinach': [23, 2.9],
+    'Mushrooms': [22, 3.1], 'Kidney beans (tin, drained)': [100, 7], 'Apple': [95, 0.5], 'Avocado': [160, 2]
+  };
+  const SPICE = (text) => I(text, null, '', 'Pantry');
+  const RECIPES = [
+    // Breakfasts
+    { id: 'm1', name: 'Breakfast', title: 'Protein oats + eggs', mins: 10,
       ing: [I('Rolled oats', 80, 'g', 'Grains & bread'), I('Whey protein', 30, 'g', 'Protein', '1 scoop'), I('Banana', 1, 'pcs', 'Fruit & veg'), I('Eggs', 2, 'pcs', 'Dairy & eggs'), I('Water', 250, 'ml', '')],
       steps: ['Put the oats, 250 ml water and a pinch of salt in a pot (or a large microwave bowl).', 'Simmer 3–4 minutes, stirring (microwave: 2 minutes, stir halfway).', 'Take it off the heat, then stir in the whey. Whey added while boiling goes lumpy; add a splash of water if it gets thick.', 'Slice the banana on top.', 'Boil the eggs 7 minutes for soft or 9 for hard, or fry them in a non-stick pan.'],
-      prep: 'On Sunday, weigh the oats and whey for the week into jars.' },
-    { id: 'm2', name: 'Lunch', title: 'Chicken, rice + veg', kcal: 795, p: 71, mins: 25,
-      ing: [I('Chicken breast', 270, 'g', 'Protein', 'raw, ≈200 g cooked'), I('Rice', 85, 'g', 'Grains & bread', 'dry, ≈250 g cooked'), I('Mixed vegetables', 150, 'g', 'Fruit & veg', 'broccoli, peppers or a frozen mix'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), I('Garlic powder, paprika, salt, pepper', null, '', 'Pantry')],
+      prep: 'Weigh the oats and whey for the week into jars on Sunday.' },
+    { id: 'm5', name: 'Breakfast', title: 'Egg + spinach scramble on toast', mins: 10,
+      ing: [I('Eggs', 3, 'pcs', 'Dairy & eggs'), I('Egg whites', 150, 'g', 'Dairy & eggs', 'carton'), I('Spinach', 60, 'g', 'Fruit & veg', '2 handfuls'), I('Wholegrain bread', 2, 'slices', 'Grains & bread'), I('Olive oil', 5, 'ml', 'Pantry', '1 tsp'), I('Banana', 1, 'pcs', 'Fruit & veg'), I('Salt, pepper', null, '', '')],
+      steps: ['Whisk the eggs and egg whites with salt and pepper.', 'Heat the oil in a non-stick pan on medium. Wilt the spinach for 1 minute.', 'Pour in the eggs and stir slowly for 2–3 minutes until just set. Take them off the heat while still a little wet.', 'Toast the bread and pile the eggs on top. Eat the banana on the side.'],
+      prep: 'Egg whites keep about a week in the fridge once opened.' },
+    { id: 'm6', name: 'Breakfast', title: 'Overnight protein oats', mins: 5,
+      ing: [I('Rolled oats', 70, 'g', 'Grains & bread'), I('Whey protein', 30, 'g', 'Protein', '1 scoop'), I('Milk (semi-skimmed)', 250, 'ml', 'Dairy & eggs'), I('Berries', 100, 'g', 'Fruit & veg', 'frozen is fine'), I('Peanut butter', 15, 'g', 'Pantry', '1 tbsp')],
+      steps: ['The night before, mix the oats, whey and milk in a jar or box until no dry powder is left.', 'Put the berries on top, close it and leave it in the fridge overnight.', 'In the morning stir, add the peanut butter and eat it cold (or microwave 90 seconds).'],
+      prep: 'Make 2–3 jars at once; they keep 3 days in the fridge.' },
+    { id: 'm7', name: 'Breakfast', title: 'Protein pancakes', mins: 15,
+      ing: [I('Rolled oats', 60, 'g', 'Grains & bread'), I('Eggs', 2, 'pcs', 'Dairy & eggs'), I('Egg whites', 100, 'g', 'Dairy & eggs', 'carton'), I('Whey protein', 30, 'g', 'Protein', '1 scoop'), I('Banana', 1, 'pcs', 'Fruit & veg'), I('Honey', 10, 'g', 'Pantry', '1 tsp, to serve')],
+      steps: ['Blend the oats into a flour (or use a stick blender in a tall cup).', 'Add the eggs, egg whites, whey and half the banana, and blend to a thick batter. Rest it 2 minutes.', 'Heat a non-stick pan on medium-low with a drop of oil wiped round with kitchen paper.', 'Pour small pancakes. Flip when bubbles appear on top, about 2 minutes, then 1 minute more.', 'Serve with the rest of the banana sliced and the honey.'],
+      prep: 'Cook a double batch; they reheat in the toaster or 30 seconds in the microwave.' },
+    { id: 'm8', name: 'Breakfast', title: 'Skyr muesli bowl + 2 eggs', mins: 10,
+      ing: [I('Skyr', 250, 'g', 'Dairy & eggs'), I('Muesli (no added sugar)', 60, 'g', 'Grains & bread'), I('Banana', 1, 'pcs', 'Fruit & veg'), I('Eggs', 2, 'pcs', 'Dairy & eggs')],
+      steps: ['Boil the eggs 9 minutes, then cool them in cold water.', 'Spoon the skyr into a bowl, add the muesli and slice the banana on top.', 'Peel the eggs and eat them on the side with a pinch of salt.'],
+      prep: 'Boil 6–8 eggs on Sunday; peeled or not, they keep 5 days in the fridge.' },
+    // Lunches
+    { id: 'm2', name: 'Lunch', title: 'Chicken, rice + veg', mins: 25,
+      ing: [I('Chicken breast', 270, 'g', 'Protein', 'raw, ≈200 g cooked'), I('Rice', 85, 'g', 'Grains & bread', 'dry, ≈250 g cooked'), I('Mixed vegetables', 150, 'g', 'Fruit & veg', 'broccoli, peppers or a frozen mix'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), SPICE('Garlic powder, paprika, salt, pepper')],
       steps: ['Rinse the rice. Bring it to the boil with 170 ml water, put the lid on and cook 12 minutes on the lowest heat. Rest 5 minutes with the lid on.', 'Cut the chicken into strips and season with garlic powder, paprika, salt and pepper.', 'Heat the oil in a frying pan on medium-high. Cook the chicken 6–8 minutes, turning, until no pink is left inside.', 'Add the vegetables for the last 3–4 minutes with a splash of water.', 'Serve over the rice.'],
-      prep: 'Cook 3–4 portions at once and keep them in boxes in the fridge for up to 3 days.' },
-    { id: 'm3', name: 'Snack', title: 'Greek yogurt bowl', kcal: 310, p: 30, mins: 2,
+      prep: 'Cook 2–3 portions at once and keep them in boxes in the fridge for up to 3 days.' },
+    { id: 'm9', name: 'Lunch', title: 'Beef bolognese', mins: 30,
+      ing: [I('Lean beef mince (5% fat)', 230, 'g', 'Protein'), I('Pasta', 100, 'g', 'Grains & bread', 'dry'), I('Chopped tomatoes (tin)', 200, 'g', 'Pantry', 'half a tin'), I('Onion', 80, 'g', 'Fruit & veg', '1 small'), I('Mushrooms', 100, 'g', 'Fruit & veg'), I('Olive oil', 5, 'ml', 'Pantry', '1 tsp'), SPICE('Garlic, dried oregano, salt, pepper')],
+      steps: ['Chop the onion and slice the mushrooms. Crush or chop 1 garlic clove.', 'Heat the oil in a pan on medium-high. Brown the mince 5 minutes, breaking it up.', 'Add the onion, mushrooms and garlic and cook 4 minutes until soft.', 'Add the tomatoes, oregano, salt and pepper. Simmer 10–15 minutes with the lid half on.', 'Meanwhile boil the pasta in salted water for the time on the pack. Drain and mix with the sauce.'],
+      prep: 'Make 3–4 portions of sauce at once; it freezes well for a month.' },
+    { id: 'm10', name: 'Lunch', title: 'Tuna wraps', mins: 10,
+      ing: [I('Tuna (tin, drained)', 224, 'g', 'Protein', '2 tins'), I('Tortilla wraps', 2, 'pcs', 'Grains & bread'), I('Greek yogurt 0%', 60, 'g', 'Dairy & eggs'), I('Salad leaves, cucumber, tomato', 100, 'g', 'Fruit & veg'), I('Avocado', 50, 'g', 'Fruit & veg', '⅓ avocado'), I('Lemon', 0.5, 'pcs', 'Fruit & veg'), SPICE('Salt, pepper, chilli flakes')],
+      steps: ['Drain the tuna well and mix it with the yogurt, a squeeze of lemon, salt, pepper and chilli.', 'Warm the wraps 20 seconds in a dry pan or the microwave so they fold without cracking.', 'Mash the avocado and spread it over the wraps.', 'Add the salad and the tuna, fold in the sides and roll up tight.'],
+      prep: 'Pack the tuna mix and the salad separately and roll the wraps just before eating.' },
+    { id: 'm11', name: 'Lunch', title: 'Turkey chili + rice', mins: 30,
+      ing: [I('Turkey mince', 250, 'g', 'Protein'), I('Rice', 80, 'g', 'Grains & bread', 'dry'), I('Chopped tomatoes (tin)', 200, 'g', 'Pantry', 'half a tin'), I('Kidney beans (tin, drained)', 80, 'g', 'Pantry', '⅓ tin'), I('Onion', 80, 'g', 'Fruit & veg', '1 small'), I('Mixed vegetables', 100, 'g', 'Fruit & veg', 'peppers work best'), I('Olive oil', 5, 'ml', 'Pantry', '1 tsp'), SPICE('Chilli powder, cumin, paprika, salt')],
+      steps: ['Start the rice as for the chicken bowl: 80 g with 160 ml water, 12 minutes on low with the lid on.', 'Chop the onion and peppers. Heat the oil in a pan on medium-high and brown the turkey 5 minutes.', 'Add the onion, peppers and 1 tsp each of chilli, cumin and paprika. Cook 3 minutes.', 'Add the tomatoes and beans. Simmer 10 minutes until thick, then salt to taste.', 'Serve over the rice.'],
+      prep: 'Chili gets better on day 2. Cook a big pot and freeze portions.' },
+    { id: 'm12', name: 'Lunch', title: 'Chicken stir-fry noodles', mins: 20,
+      ing: [I('Chicken thighs (boneless, skinless)', 250, 'g', 'Protein'), I('Egg noodles', 80, 'g', 'Grains & bread', 'dry'), I('Mixed vegetables', 200, 'g', 'Fruit & veg', 'stir-fry mix'), I('Soy sauce', 20, 'ml', 'Pantry', '1½ tbsp'), I('Honey', 10, 'g', 'Pantry', '1 tsp'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), SPICE('Garlic, ginger, chilli flakes')],
+      steps: ['Cook the noodles for the time on the pack, drain and rinse with cold water.', 'Mix the soy sauce, honey, a crushed garlic clove and a little grated ginger.', 'Cut the chicken into strips. Heat the oil in a wok or large pan on high and cook it 6–7 minutes until browned and cooked through.', 'Add the vegetables and stir-fry 3 minutes.', 'Add the noodles and sauce and toss for 1 minute until hot.'],
+      prep: 'Keep a bag of frozen stir-fry veg in the freezer for this one.' },
+    // Snacks
+    { id: 'm3', name: 'Snack', title: 'Greek yogurt bowl', mins: 2,
       ing: [I('Greek yogurt 0%', 250, 'g', 'Dairy & eggs'), I('Berries', 100, 'g', 'Fruit & veg', 'frozen is fine'), I('Almonds', 20, 'g', 'Pantry')],
       steps: ['Spoon the yogurt into a bowl.', 'Add the berries. Thaw frozen ones in the fridge overnight, or eat them half-frozen.', 'Top with the almonds.'],
       prep: 'No cooking. Works well after training or in the evening.' },
-    { id: 'm4', name: 'Dinner', title: 'Salmon, potatoes + salad', kcal: 715, p: 43, mins: 40,
+    { id: 'm13', name: 'Snack', title: 'Cottage cheese + pineapple', mins: 2,
+      ing: [I('Cottage cheese', 250, 'g', 'Dairy & eggs'), I('Pineapple', 150, 'g', 'Fruit & veg', 'fresh or tinned in juice')],
+      steps: ['Spoon the cottage cheese into a bowl.', 'Cut the pineapple into chunks (drain it if tinned) and put it on top.'],
+      prep: 'Slow-digesting protein: a good one for the evening.' },
+    { id: 'm14', name: 'Snack', title: 'Protein shake + apple', mins: 2,
+      ing: [I('Whey protein', 30, 'g', 'Protein', '1 scoop'), I('Milk (semi-skimmed)', 250, 'ml', 'Dairy & eggs'), I('Apple', 1, 'pcs', 'Fruit & veg')],
+      steps: ['Shake the whey with the milk in a shaker for 15 seconds.', 'Eat the apple with it.'],
+      prep: 'Easy to carry: put the scoop of powder in the shaker and add the milk when you drink it.' },
+    { id: 'm15', name: 'Snack', title: 'Skyr, honey + almonds', mins: 2,
+      ing: [I('Skyr', 200, 'g', 'Dairy & eggs'), I('Berries', 80, 'g', 'Fruit & veg'), I('Honey', 10, 'g', 'Pantry', '1 tsp'), I('Almonds', 15, 'g', 'Pantry')],
+      steps: ['Spoon the skyr into a bowl.', 'Add the berries, drizzle the honey over and top with the almonds.'],
+      prep: 'No cooking.' },
+    // Dinners
+    { id: 'm4', name: 'Dinner', title: 'Salmon, potatoes + salad', mins: 40,
       ing: [I('Salmon fillet', 180, 'g', 'Protein', 'raw'), I('Potatoes', 300, 'g', 'Fruit & veg'), I('Salad leaves, cucumber, tomato', 100, 'g', 'Fruit & veg'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), I('Lemon', 0.5, 'pcs', 'Fruit & veg'), I('Salt, pepper', null, '', '')],
       steps: ['Heat the oven to 200 °C (air fryer: 190 °C).', 'Cut the potatoes into chunks, toss with half the oil and some salt, and roast 30–35 minutes.', 'For the last 12–15 minutes, add the salmon to the tray skin-side down, seasoned with salt, pepper and a squeeze of lemon. It is done when it flakes easily.', 'Dress the salad with the rest of the oil and lemon.'],
-      prep: 'Roast a big tray of potatoes twice a week; they reheat well.' }
+      prep: 'Roast a big tray of potatoes twice a week; they reheat well.' },
+    { id: 'm16', name: 'Dinner', title: 'Cod, sweet potato + peas', mins: 35,
+      ing: [I('Cod fillet', 250, 'g', 'Protein', 'or any white fish'), I('Sweet potatoes', 350, 'g', 'Fruit & veg'), I('Frozen peas', 150, 'g', 'Fruit & veg'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), I('Lemon', 0.5, 'pcs', 'Fruit & veg'), SPICE('Paprika, salt, pepper')],
+      steps: ['Heat the oven to 200 °C (air fryer: 190 °C).', 'Cut the sweet potatoes into wedges, toss with half the oil, paprika and salt, and roast 25–30 minutes, turning once.', 'For the last 12 minutes, put the cod on the tray, brush it with the rest of the oil and season. It is done when it turns white and flakes.', 'Boil the peas 3 minutes and drain.', 'Squeeze the lemon over the fish.'],
+      prep: 'Frozen fish works: cook it from frozen and add 5 minutes.' },
+    { id: 'm17', name: 'Dinner', title: 'Chicken thigh tray bake', mins: 40,
+      ing: [I('Chicken thighs (boneless, skinless)', 220, 'g', 'Protein'), I('Potatoes', 300, 'g', 'Fruit & veg'), I('Mixed vegetables', 200, 'g', 'Fruit & veg', 'peppers, courgette, red onion'), I('Olive oil', 15, 'ml', 'Pantry', '1½ tbsp'), SPICE('Dried herbs, garlic powder, salt, pepper')],
+      steps: ['Heat the oven to 200 °C.', 'Cut the potatoes into small chunks and the vegetables into large pieces.', 'Toss everything with the chicken, oil, herbs, garlic powder, salt and pepper on one tray. Spread it out so it roasts instead of steaming.', 'Roast 35 minutes, turning once, until the potatoes are crisp and the chicken is cooked through.'],
+      prep: 'One tray, one wash-up. Double it for tomorrow.' },
+    { id: 'm18', name: 'Dinner', title: 'Prawn egg fried rice', mins: 25,
+      ing: [I('Prawns', 200, 'g', 'Protein', 'raw, frozen is fine'), I('Rice', 80, 'g', 'Grains & bread', 'dry; day-old cooked rice is best'), I('Eggs', 2, 'pcs', 'Dairy & eggs'), I('Frozen peas', 100, 'g', 'Fruit & veg'), I('Soy sauce', 20, 'ml', 'Pantry', '1½ tbsp'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), SPICE('Garlic, spring onion, chilli flakes')],
+      steps: ['Cook the rice (or use rice cooked the day before and kept in the fridge; it fries better).', 'Heat half the oil in a wok on high. Cook the prawns 2–3 minutes until pink, then take them out.', 'Add the rest of the oil, a crushed garlic clove and the peas. Cook 2 minutes.', 'Push everything to one side, crack in the eggs and scramble them, then mix in.', 'Add the rice and soy sauce and toss 3 minutes until hot. Stir the prawns back in.'],
+      prep: 'Cook extra rice at Thursday lunch and use it here.' },
+    { id: 'm19', name: 'Dinner', title: 'Crispy tofu, rice + veg', mins: 30,
+      ing: [I('Firm tofu', 250, 'g', 'Protein'), I('Rice', 70, 'g', 'Grains & bread', 'dry'), I('Mixed vegetables', 150, 'g', 'Fruit & veg', 'broccoli or pak choi'), I('Soy sauce', 15, 'ml', 'Pantry', '1 tbsp'), I('Olive oil', 10, 'ml', 'Pantry', '1 tbsp'), SPICE('Garlic, ginger, cornflour (optional)')],
+      steps: ['Start the rice: 70 g with 140 ml water, 12 minutes on low with the lid on.', 'Press the tofu between kitchen paper for 5 minutes, then cut it into cubes. Toss in 1 tsp cornflour if you have it.', 'Heat the oil in a non-stick pan on medium-high. Fry the tofu 8–10 minutes, turning, until golden on all sides.', 'Add the vegetables, garlic and ginger for 3 minutes, then the soy sauce for the last 30 seconds.', 'Serve over the rice.'],
+      prep: 'Pressing the tofu is what makes it crisp. Do not skip it.' }
+  ];
+  /** Different meals for each day of the week (Mon → Sun): breakfast, lunch, snack, dinner. */
+  const WEEK_MENU = [
+    ['m1', 'm2', 'm3', 'm4'],
+    ['m5', 'm9', 'm13', 'm16'],
+    ['m6', 'm10', 'm14', 'm17'],
+    ['m7', 'm11', 'm15', 'm18'],
+    ['m8', 'm12', 'm3', 'm19'],
+    ['m7', 'm10', 'm13', 'm4'],
+    ['m5', 'm11', 'm14', 'm17']
   ];
   const BLOCKS = [
-    { id: 'b1', name: 'Add-on', title: 'Toast + 2 eggs', kcal: 300, p: 18, mins: 5,
+    { id: 'b1', name: 'Add-on', title: 'Toast + 2 eggs', mins: 5,
       ing: [I('Wholegrain bread', 2, 'slices', 'Grains & bread'), I('Eggs', 2, 'pcs', 'Dairy & eggs')],
       steps: ['Toast the bread.', 'Scramble the eggs in a non-stick pan on medium heat, about 2 minutes, stirring.'], prep: '' },
-    { id: 'b2', name: 'Add-on', title: 'Banana oat shake', kcal: 320, p: 14, mins: 3,
+    { id: 'b2', name: 'Add-on', title: 'Banana oat shake', mins: 3,
       ing: [I('Milk (semi-skimmed)', 300, 'ml', 'Dairy & eggs'), I('Banana', 1, 'pcs', 'Fruit & veg'), I('Rolled oats', 20, 'g', 'Grains & bread')],
       steps: ['Put everything in a blender and blend for 30 seconds.'], prep: '' },
-    { id: 'b3', name: 'Add-on', title: 'Peanut butter rice cakes', kcal: 290, p: 10, mins: 2,
+    { id: 'b3', name: 'Add-on', title: 'Peanut butter rice cakes', mins: 2,
       ing: [I('Rice cakes', 3, 'pcs', 'Grains & bread'), I('Peanut butter', 30, 'g', 'Pantry', '2 tbsp')],
       steps: ['Spread the peanut butter over the rice cakes.'], prep: '' }
   ];
+  /** kcal and protein of a recipe from its ingredients. */
+  function nutrition(m) {
+    let kcal = 0, p = 0;
+    for (const it of m.ing) {
+      const n = NUTR[it.name];
+      if (!n || it.qty == null) continue;
+      const f = it.unit === 'g' || it.unit === 'ml' ? it.qty / 100 : it.qty;
+      kcal += n[0] * f; p += n[1] * f;
+    }
+    return { kcal: Math.round(kcal / 5) * 5, p: Math.round(p) };
+  }
+  for (const m of RECIPES.concat(BLOCKS)) Object.assign(m, nutrition(m));
+  const MEALS = RECIPES; // kept as an export name
   const AISLES = ['Protein', 'Dairy & eggs', 'Fruit & veg', 'Grains & bread', 'Pantry'];
   const KITCHEN = [
     { name: 'Kitchen scale', why: 'The most important tool. Weigh your food for the first few weeks until you can judge portions by eye.' },
@@ -808,12 +914,21 @@
     const carbs = Math.max(0, round5((kcal - protein * 4 - fat * 9) / 4));
     return { kg, maint, kcal, protein, fat, carbs, phase: ph, blocks: PHASES[ph].blocks, lo: kcal - 150, hi: kcal + 150 };
   }
-  /** Meals of the plan for a phase (4 meals + add-on blocks). */
-  function planMeals(phase) {
-    return MEALS.concat(BLOCKS.slice(0, (PHASES[phase] || PHASES.cut).blocks));
+  /** Weekday index Mon = 0 … Sun = 6. */
+  function weekdayIndex(date) {
+    return (parseKey(date).getDay() + 6) % 7;
+  }
+  /** Menu for a weekday index or a date key: the 4 recipes of that day. */
+  function dayMenu(day) {
+    const i = typeof day === 'number' ? day : weekdayIndex(day);
+    return WEEK_MENU[((i % 7) + 7) % 7].map(foodItem);
+  }
+  /** Meals of the plan for a phase on a date or weekday (4 meals + add-on blocks). Default: Monday. */
+  function planMeals(phase, day) {
+    return dayMenu(day == null ? 0 : day).concat(BLOCKS.slice(0, (PHASES[phase] || PHASES.cut).blocks));
   }
   function foodItem(id) {
-    return MEALS.concat(BLOCKS).find((m) => m.id === id) || null;
+    return RECIPES.concat(BLOCKS).find((m) => m.id === id) || null;
   }
   function foodTotals(state, date) {
     const f = (state.food || {})[date] || { done: [], extra: [] };
@@ -893,17 +1008,24 @@
     return { week: Math.floor(d / 7) + 1, day: d, next: 28 - (d % 28), due: d > 0 && d % 28 === 0 };
   }
 
-  /** Aggregated shopping list for 7 days of the plan in a phase, grouped by aisle. */
-  function shoppingList(phase, days) {
-    days = days || 7;
+  /** Aggregated shopping list for the weekly menu (Mon → Sun) in a phase, grouped by aisle. */
+  function shoppingList(phase) {
     const map = {};
-    for (const m of planMeals(phase)) {
-      for (const it of m.ing) {
-        if (!it.aisle) continue;
-        const key = it.name + '|' + it.unit;
-        const e = map[key] || (map[key] = { key, name: it.name, unit: it.unit, aisle: it.aisle, qty: 0, asNeeded: it.qty == null });
-        if (it.qty != null) e.qty += it.qty * days;
+    const spices = new Set();
+    for (let d = 0; d < 7; d++) {
+      for (const m of planMeals(phase, d)) {
+        for (const it of m.ing) {
+          if (!it.aisle) continue;
+          if (it.qty == null) { it.name.split(/,\s*/).forEach((w) => spices.add(w.replace(/\s*\(optional\)/, '').toLowerCase())); continue; }
+          const key = it.name + '|' + it.unit;
+          const e = map[key] || (map[key] = { key, name: it.name, unit: it.unit, aisle: it.aisle, qty: 0, asNeeded: it.qty == null });
+          if (it.qty != null) e.qty += it.qty;
+        }
       }
+    }
+    if (spices.size) {
+      const list = [...spices].filter((w) => w !== 'salt' && w !== 'pepper').sort();
+      map.spices = { key: 'spices', name: 'Salt, pepper + herbs & spices', unit: '', aisle: 'Pantry', qty: 0, asNeeded: true, note: list.join(', ') };
     }
     const fmt = (e) => {
       if (e.asNeeded) return 'as needed';
@@ -946,8 +1068,8 @@
     defaultSettings, emptyState, normalizeState, normalizeSession, allExercises, findExercise,
     toggleQuick, toggleDailyQuest, sessionFromDraft, sortedSessions, lastPerformance,
     weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
-    PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
+    PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, RECIPES, WEEK_MENU, NUTR, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
     targetText, planDayKey, planDay, prescribe, planDraft, bmr, weightTrend, currentWeight, dietTargets,
-    planMeals, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
+    planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });

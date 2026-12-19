@@ -320,8 +320,8 @@ test('food log, shopping list and checkpoint', () => {
   C.toggleFood(s, d, 'm2', t);
   C.addFood(s, d, { name: '<script>', kcal: 100, p: 5 }, t);
   let f = C.foodTotals(s, d);
-  assert.equal(f.kcal, 665 + 795 + 100);
-  assert.equal(f.p, 47 + 71 + 5);
+  assert.equal(f.kcal, C.foodItem('m1').kcal + C.foodItem('m2').kcal + 100);
+  assert.equal(f.p, C.foodItem('m1').p + C.foodItem('m2').p + 5);
   assert.equal(f.target.kcal, t.kcal);
   C.toggleFood(s, d, 'm1', t);
   C.toggleFood(s, d, 'm2', t);
@@ -329,13 +329,17 @@ test('food log, shopping list and checkpoint', () => {
   assert.equal(s.food[d], undefined);
   const cut = C.shoppingList('cut');
   const item = (list, name) => list.flatMap((g) => g.items).find((i) => i.name === name);
-  assert.equal(item(cut, 'Eggs').text, '14 pcs');
-  assert.equal(item(cut, 'Chicken breast').text, '1.9 kg');
-  assert.equal(item(cut, 'Wholegrain bread'), undefined);
+  assert.equal(item(cut, 'Eggs').text, '16 pcs');
+  assert.equal(item(cut, 'Chicken breast').text, '270 g');
+  assert.equal(item(cut, 'Wholegrain bread').text, '4 slices');
+  assert.equal(item(cut, 'Salt, pepper + herbs & spices').text, 'as needed');
+  assert.equal(cut.flatMap((g) => g.items).filter((i) => i.asNeeded).length, 1);
   const gain = C.shoppingList('gain');
-  assert.equal(item(gain, 'Eggs').text, '28 pcs');
-  assert.equal(item(gain, 'Banana').text, '14 pcs');
+  assert.equal(item(gain, 'Eggs').text, '30 pcs');
+  assert.equal(item(gain, 'Banana').text, '13 pcs');
   assert.equal(C.planMeals('recomp').length, 5);
+  assert.equal(C.planMeals('cut', '2026-12-21')[0].id, 'm1'); // Monday
+  assert.equal(C.planMeals('cut', '2026-12-22')[0].id, 'm5'); // Tuesday
   s.settings.plan.start = '2026-11-21';
   const cp = C.checkpoint(s, d);
   assert.equal(cp.due, true);
@@ -357,4 +361,29 @@ test('backups keep plan, profile, food and weights; old quests migrate', () => {
   const old = C.normalizeState({ settings: { quests: [{ id: 'q-warmup', label: 'Warm-up' }, { id: 'q-protein', label: 'Hit protein target' }] } });
   assert.deepEqual(old.settings.quests.map((q) => q.id), ['q-warmup']);
   assert.equal(old.settings.profile.done, false);
+});
+
+test('weekly menu: different every day, balanced, all ingredients known', () => {
+  const totals = [];
+  const seen = new Set();
+  for (let d = 0; d < 7; d++) {
+    const menu = C.dayMenu(d);
+    assert.deepEqual(menu.map((m) => m.name), ['Breakfast', 'Lunch', 'Snack', 'Dinner']);
+    const sig = menu.map((m) => m.id).join();
+    assert.ok(!seen.has(sig), 'day ' + d + ' repeats another day');
+    seen.add(sig);
+    if (d) assert.notEqual(menu[1].id, C.dayMenu(d - 1)[1].id, 'lunch repeats on consecutive days');
+    totals.push({ kcal: menu.reduce((n, m) => n + m.kcal, 0), p: menu.reduce((n, m) => n + m.p, 0) });
+  }
+  const avg = totals.reduce((n, t) => n + t.kcal, 0) / 7;
+  for (const t of totals) {
+    assert.ok(Math.abs(t.kcal - avg) <= 100, 'day within 100 kcal of the weekly average: ' + t.kcal);
+    assert.ok(t.p >= 190, 'protein ' + t.p);
+  }
+  for (const m of C.RECIPES.concat(C.BLOCKS)) {
+    assert.ok(m.kcal > 0 && m.p > 0 && m.steps.length, m.id);
+    for (const i of m.ing) if (i.qty != null) assert.ok(C.NUTR[i.name], m.id + ': no nutrition for ' + i.name);
+  }
+  assert.equal(new Set(C.RECIPES.map((m) => m.id)).size, C.RECIPES.length);
+  assert.deepEqual([...new Set(C.WEEK_MENU.flat())].sort(), C.RECIPES.map((m) => m.id).sort());
 });
