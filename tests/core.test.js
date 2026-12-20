@@ -469,16 +469,18 @@ test("Hunter's Daily Quest: ramp, Sunday rest, progress, XP, calories, backup", 
   assert.equal(C.hunterTarget(s, mon), null); // off
   C.setHunter(s, true, mon);
   let t = C.hunterTarget(s, mon);
-  assert.deepEqual([t.week, t.push, t.sit, t.squat, t.km], [1, 20, 20, 20, 2]);
+  assert.deepEqual([t.week, t.push, t.sit, t.squat, t.km], [1, 15, 15, 15, 1]); // starts at 15 reps, 6 min rope
   assert.equal(C.hunterTarget(s, '2026-12-27').rest, true); // Sunday off
   t = C.hunterTarget(s, C.addDays(mon, 7 * 9));
-  assert.deepEqual([t.week, t.push, t.km, t.full], [10, 100, 10, true]); // the full quest from week 10
-  assert.equal(C.hunterTarget(s, C.addDays(mon, 7 * 30)).km, 10);
+  assert.deepEqual([t.week, t.push, t.km, t.full], [10, 100, 5, true]); // 100 reps + 30 min rope from week 10
+  assert.equal(C.hunterTarget(s, C.addDays(mon, 7 * 30)).km, 5);
+  assert.equal(C.kmToCardio('rope', 5), 30);
+  for (let i = 1; i < C.HUNTER_LEVELS.length; i++) assert.ok(C.HUNTER_LEVELS[i].reps >= C.HUNTER_LEVELS[i - 1].reps && C.HUNTER_LEVELS[i].km >= C.HUNTER_LEVELS[i - 1].km);
   // progress and completion
   let st = C.hunterStatus(s, mon);
   assert.equal(st.counts, true);
   assert.equal(st.complete, false);
-  C.hunterAdd(s, mon, 'push', 20); C.hunterAdd(s, mon, 'sit', 20); C.hunterAdd(s, mon, 'squat', 25); C.hunterAdd(s, mon, 'km', 1.5);
+  C.hunterAdd(s, mon, 'push', 20); C.hunterAdd(s, mon, 'sit', 20); C.hunterAdd(s, mon, 'squat', 25); C.hunterAdd(s, mon, 'km', 0.5);
   assert.equal(C.hunterStatus(s, mon).complete, false);
   C.hunterAdd(s, mon, 'km', 0.5);
   st = C.hunterStatus(s, mon);
@@ -491,15 +493,15 @@ test("Hunter's Daily Quest: ramp, Sunday rest, progress, XP, calories, backup", 
   assert.equal(s.hunter[mon].push, 0);
   // the run is added back to the food target
   const kg = C.dietTargets(s, mon).kg;
-  assert.equal(C.dietTargets(s, mon).run, Math.round((2 * kg * 0.9) / 50) * 50);
+  assert.equal(C.dietTargets(s, mon).run, Math.round((1 * kg * 0.9) / 50) * 50);
   C.setHunter(s, false, mon);
   assert.equal(C.dietTargets(s, mon).run, 0);
   assert.equal(C.analyze(s, mon).todayQuests.autoTotal, 5); // logged day still counts after turning it off
   // backup round trip
   C.setHunter(s, true, mon);
   const back = C.normalizeState(JSON.parse(JSON.stringify(s)));
-  assert.deepEqual(back.settings.hunter, { on: true, start: mon, cardio: 'run' });
-  assert.equal(back.hunter[mon].km, 2);
+  assert.deepEqual(back.settings.hunter, { on: true, start: mon, cardio: 'rope' });
+  assert.equal(back.hunter[mon].km, 1);
   assert.equal(C.normalizeState({ settings: {} }).settings.hunter.on, false);
 });
 
@@ -508,7 +510,8 @@ test('Hunter quest: activities other than running count as run km', () => {
   assert.equal(C.cardioToKm('walk', 2), 1);
   assert.equal(C.cardioToKm('bike', 70), 10);
   assert.equal(C.cardioToKm('swim', 20), 2.5);
-  assert.equal(C.cardioToKm('rope', -2), -0.3);
+  assert.equal(C.cardioToKm('rope', -2), -0.33);
+  assert.equal(C.kmToCardio('rope', C.cardioToKm('rope', 5) + C.cardioToKm('rope', 3)), 8); // minutes add up exactly
   assert.equal(C.kmToCardio('bike', 1.5), 11); // rounds minutes up
   assert.equal(C.kmToCardio('walk', 1.5), 3);
   assert.equal(C.kmToCardio('row', -1), 0);
@@ -518,5 +521,5 @@ test('Hunter quest: activities other than running count as run km', () => {
   C.setHunterCardio(s, 'swim');
   assert.equal(s.settings.hunter.cardio, 'swim');
   assert.equal(C.normalizeState(JSON.parse(JSON.stringify(s))).settings.hunter.cardio, 'swim');
-  assert.equal(C.normalizeState({ settings: { hunter: { cardio: '<x>' } } }).settings.hunter.cardio, 'run');
+  assert.equal(C.normalizeState({ settings: { hunter: { cardio: '<x>' } } }).settings.hunter.cardio, 'rope');
 });

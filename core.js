@@ -226,7 +226,7 @@
       // generic defaults: the user's own stats are entered in the app and stay on the device
       profile: { height: 175, age: 30, sex: 'male', done: false },
       plan: { mode: 'gym', phase: 'cut', start: null, kcalAdjust: 0, adjustedAt: null },
-      hunter: { on: false, start: null, cardio: 'run' }
+      hunter: { on: false, start: null, cardio: 'rope' }
     };
   }
   function emptyState() {
@@ -307,7 +307,7 @@
     const adj = Math.round(Number(pl.kcalAdjust) || 0);
     s.settings.plan.kcalAdjust = Math.max(-1500, Math.min(1500, adj));
     const hs = rs.hunter || {};
-    s.settings.hunter = { on: !!hs.on, start: isValidKey(hs.start) ? hs.start : null, cardio: HUNTER_CARDIO.some((c) => c.id === hs.cardio) ? hs.cardio : 'run' };
+    s.settings.hunter = { on: !!hs.on, start: isValidKey(hs.start) ? hs.start : null, cardio: HUNTER_CARDIO.some((c) => c.id === hs.cardio) ? hs.cardio : 'rope' };
     if (raw.hunter && typeof raw.hunter === 'object') {
       for (const k of Object.keys(raw.hunter)) {
         const h = raw.hunter[k];
@@ -1125,9 +1125,12 @@
    * The story's quest is 100 push-ups, 100 sit-ups, 100 squats and a 10 km run every day.
    * Here it ramps up over 10 weeks to that full quest, with Sunday off for recovery.
    */
+  // One-Punch Man style daily routine: reps ramp 15 → 100 over 10 weeks. The cardio (jump rope by default)
+  // ramps 6 → 30 min (km = run-km equivalent, 6 min rope each). Not the story's 60 min / 10 km: daily rope
+  // that long is a shin-splint risk; jump rope coaches start beginners at 5–10 min and build slowly.
   const HUNTER_LEVELS = [
-    { reps: 20, km: 2 }, { reps: 30, km: 3 }, { reps: 40, km: 4 }, { reps: 50, km: 5 }, { reps: 60, km: 5 },
-    { reps: 70, km: 6 }, { reps: 80, km: 7 }, { reps: 90, km: 8 }, { reps: 100, km: 9 }, { reps: 100, km: 10 }
+    { reps: 15, km: 1 }, { reps: 20, km: 1.5 }, { reps: 30, km: 2 }, { reps: 40, km: 2.5 }, { reps: 50, km: 3 },
+    { reps: 60, km: 3.5 }, { reps: 70, km: 4 }, { reps: 80, km: 4.5 }, { reps: 90, km: 5 }, { reps: 100, km: 5 }
   ];
   const HUNTER_FIELDS = ['push', 'sit', 'squat', 'km'];
   function cleanHunter(h) {
@@ -1135,7 +1138,7 @@
       push: Math.min(1000, Math.max(0, Math.round(num(h && h.push)))),
       sit: Math.min(1000, Math.max(0, Math.round(num(h && h.sit)))),
       squat: Math.min(1000, Math.max(0, Math.round(num(h && h.squat)))),
-      km: Math.min(60, Math.max(0, round(num(h && h.km), 1)))
+      km: Math.min(60, Math.max(0, round(num(h && h.km), 2)))
     };
   }
   /** Today's quest target: week of the quest, reps for each exercise and km to run; rest on Sundays. */
@@ -1164,7 +1167,7 @@
     if (!state.hunter) state.hunter = {};
     const o = cleanHunter(state.hunter[date]);
     const d = Number(delta) || 0; // may be negative (undo)
-    o[field] = field === 'km' ? round(Math.max(0, o.km + d), 1) : Math.max(0, o[field] + Math.round(d));
+    o[field] = field === 'km' ? round(Math.max(0, o.km + d), 2) : Math.max(0, o[field] + Math.round(d));
     const c = cleanHunter(o);
     if (c.push || c.sit || c.squat || c.km) state.hunter[date] = c; else delete state.hunter[date];
     return state;
@@ -1183,15 +1186,15 @@
     { id: 'swim', label: 'Swim', unit: 'min', per: 8, steps: [-5, 10, 20], impact: 'none' },
     { id: 'row', label: 'Row', unit: 'min', per: 8, steps: [-5, 10, 20], impact: 'low' },
     { id: 'elliptical', label: 'Elliptical', unit: 'min', per: 8, steps: [-5, 10, 20], impact: 'low' },
-    { id: 'rope', label: 'Jump rope', unit: 'min', per: 6, steps: [-2, 5, 10], impact: 'high' }
+    { id: 'rope', label: 'Jump rope', unit: 'min', per: 6, steps: [-2, 3, 5], impact: 'high' }
   ];
   function hunterCardio(id) { return HUNTER_CARDIO.find((c) => c.id === id) || HUNTER_CARDIO[0]; }
   /** Run-km equivalent of an amount of an activity (km for run/walk, minutes for the rest). */
-  function cardioToKm(id, amount) { return round((Number(amount) || 0) / hunterCardio(id).per, 1); }
+  function cardioToKm(id, amount) { return round((Number(amount) || 0) / hunterCardio(id).per, 2); }
   /** How much of an activity is still needed for a number of run km. */
-  function kmToCardio(id, km) { const c = hunterCardio(id); const v = Math.max(0, km) * c.per; return c.unit === 'km' ? round(v, 1) : Math.ceil(v); }
+  function kmToCardio(id, km) { const c = hunterCardio(id); const v = Math.max(0, km) * c.per; return c.unit === 'km' ? round(v, 1) : Math.ceil(round(v, 1)); }
   function setHunterCardio(state, id) {
-    const h = state.settings.hunter || (state.settings.hunter = { on: false, start: null });
+    const h = state.settings.hunter || (state.settings.hunter = { on: false, start: null, cardio: 'rope' });
     h.cardio = hunterCardio(id).id;
     return state;
   }

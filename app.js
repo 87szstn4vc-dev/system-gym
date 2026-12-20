@@ -22,6 +22,11 @@
 
   let state = loadState();
   // The Daily Quest is the main programme: switch it on once for everyone (it can still be turned off on the Plan tab).
+  // Switched to the One-Punch routine with jump rope as the cardio (once).
+  if (!localStorage.getItem('system.gym.opm')) {
+    C.setHunterCardio(state, 'rope');
+    try { localStorage.setItem('system.gym.opm', '1'); localStorage.setItem(C.STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
   if (!localStorage.getItem('system.gym.questmain')) {
     C.setHunter(state, true, C.dateKey(new Date()));
     try { localStorage.setItem('system.gym.questmain', '1'); localStorage.setItem(C.STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
@@ -351,11 +356,11 @@
     const ys = C.hunterStatus(state, y);
     const streak = hunterStreak();
     let h = '<section class="panel hunter" id="hunter"><div class="hq-head"><span class="n-ico" aria-hidden="true">!</span><div class="hq-ttl"><div class="hq-k">Daily Quest</div>' +
-      '<div class="hq-t">Become stronger</div></div><span class="hq-w">Week ' + t.week + (t.full ? ' · full quest' : ' of 10') + '</span></div>';
+      '<div class="hq-t">One-Punch routine</div></div><span class="hq-w">Week ' + t.week + (t.full ? ' · full quest' : ' of 10') + '</span></div>';
     if (ys.counts && !ys.complete && y >= state.settings.hunter.start) h += '<div class="hq-pen"><b>Penalty Zone.</b> Yesterday\'s quest was not cleared. The quest streak starts again today.</div>';
     if (t.rest) {
       h += '<p class="sub">Sunday: the System grants rest. Recover; the quest resumes tomorrow.</p>' +
-        '<div class="hq-row"><div class="hq-top"><span class="hq-l">Can\'t run? Pick tomorrow\'s cardio</span></div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>';
+        '<div class="hq-row"><div class="hq-top"><span class="hq-l">Tomorrow\'s cardio</span></div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>';
     } else {
       h += HQ_ROWS.map((r) => {
         if (r[0] === 'km') return cardioRow(st, t);
@@ -367,7 +372,7 @@
             (d < 0 && !done ? ' disabled' : '') + ' aria-label="' + (d < 0 ? 'Undo ' : 'Add ') + Math.abs(d) + unit + ' ' + r[1] + '">' + (d > 0 ? '+' : '−') + Math.abs(d) + (f === 'km' ? ' km' : '') + '</button>').join('') + '</div></div>';
       }).join('');
       h += st.complete ? '<p class="cleared">Quest cleared · +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP</p>'
-        : '<p class="sub">Split it up through the day. Can\'t run? Pick another activity above; it counts as run km. Stop if something hurts.</p>';
+        : '<p class="sub">Split it up through the day. Shins sore? Switch the cardio to bike or swim above for a day. Stop if something hurts.</p>';
     }
     h += '<p class="sub hq-streak">' + (streak ? streak + '-day quest streak' : 'Clear today to start a quest streak') + '</p>';
     return h + '</section>';
@@ -393,31 +398,35 @@
       return '<button class="btn small' + (d < 0 ? ' ghost' : ' tinted') + '" data-action="hq" data-f="km" data-d="' + km + '" data-a="' + c.id + '"' +
         (d < 0 && !done ? ' disabled' : '') + ' aria-label="' + (d < 0 ? 'Undo ' : 'Add ') + amt(d) + ' ' + esc(c.label) + '">' + (d > 0 ? '+' : '−') + amt(d) + '</button>';
     }).join('');
-    const note = c.id === 'run' ? '' : '<p class="sub hq-note">' + (c.unit === 'km' ? C.fmtNum(c.per) + ' km' : c.per + ' min') + ' ' + esc(c.label.toLowerCase()) + ' = 1 run km · ' + IMPACT[c.impact] +
+    const note = '<p class="sub hq-note">' + IMPACT[c.impact] + (c.id === 'rope' ? ' · soft floor or mat, split into rounds' : '') +
       (ok ? '' : ' · ' + (c.unit === 'km' ? C.fmtNum(left) + ' km' : left + ' min') + ' to go') + '</p>';
-    return '<div class="hq-row' + (ok ? ' ok' : '') + '"><div class="hq-top"><span class="hq-l">' + (ok ? '✓ ' : '') + (c.id === 'run' ? 'Run' : 'Cardio') + '</span><span class="num">' +
-      done.toFixed(1) + ' / ' + goal + ' km' + (c.id === 'run' ? '' : ' run') + '</span></div>' + bar(done, goal, ok ? 'ok' : '', 'Run') + chips +
+    const inUnit = (km) => (c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, km)) + ' km' : Math.round(km * c.per) + ' min');
+    return '<div class="hq-row' + (ok ? ' ok' : '') + '"><div class="hq-top"><span class="hq-l">' + (ok ? '✓ ' : '') + esc(c.label) + '</span><span class="num">' +
+      (c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, done)) : Math.round(done * c.per)) + ' / ' + inUnit(goal) + '</span></div>' + bar(done, goal, ok ? 'ok' : '', 'Run') + chips +
       '<div class="hq-btns">' + btns + '</div>' + note + '</div>';
   }
   function hunterPlanPanel(t) {
     const h = state.settings.hunter;
     const cur = h.on && h.start ? C.hunterTarget(state, a.today) : null;
-    const rows = C.HUNTER_LEVELS.map((lv, i) => '<tr' + (cur && cur.level === i + 1 ? ' class="cur"' : '') + '><td>Week ' + (i + 1) + (i === 9 ? '+' : '') + '</td><td>' + lv.reps + '</td><td>' + lv.km + ' km</td></tr>').join('');
-    return panel('HUNTER\'S DAILY QUEST',
-      '<p class="sub mt0">Inspired by the daily quest in <i>Solo Leveling</i>: 100 push-ups, 100 sit-ups, 100 squats and a 10 km run, every day. ' +
-      'Starting that cold is a fast way to get hurt, so the System ramps you up over 10 weeks. It runs on top of your Upper / Lower plan.</p>' +
-      seg('hunter', 'on', h.on ? 'on' : 'off', [['on', 'Quest on'], ['off', 'Off']], 'Hunter\'s Daily Quest') +
-      (h.on ? '<div class="hq-pick"><div class="hq-l">Can\'t run? Do the run as</div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>' : '') +
-      '<table class="hq-table"><thead><tr><th></th><th>Push-ups, sit-ups, squats</th><th>Run</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    const c = C.hunterCardio(h.cardio);
+    const amt = (km) => (c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, km)) + ' km' : Math.round(km * c.per) + ' min');
+    const rows = C.HUNTER_LEVELS.map((lv, i) => '<tr' + (cur && cur.level === i + 1 ? ' class="cur"' : '') + '><td>Week ' + (i + 1) + (i === 9 ? '+' : '') + '</td><td>' + lv.reps + '</td><td>' + amt(lv.km) + '</td></tr>').join('');
+    return panel('DAILY QUEST',
+      '<p class="sub mt0">Inspired by Saitama\'s routine in <i>One-Punch Man</i>: 100 push-ups, 100 sit-ups, 100 squats and a 10 km run, every day. ' +
+      'Here it starts at 15 reps and climbs to 100 over 10 weeks, with jump rope in place of the run. The Gym / Home strength plan is the optional extra.</p>' +
+      seg('hunter', 'on', h.on ? 'on' : 'off', [['on', 'Quest on'], ['off', 'Off']], 'Daily Quest') +
+      (h.on ? '<div class="hq-pick"><div class="hq-l">Cardio</div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>' : '') +
+      '<table class="hq-table"><thead><tr><th></th><th>Push-ups, sit-ups, squats</th><th>' + esc(c.label) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '<ul class="rules">' +
       '<li><b>Every day except Sunday.</b> Sunday is rest; it never breaks your streak.</li>' +
       '<li><b>Split it up.</b> Sets of 10–25 through the day count. Knee push-ups count while you build up.</li>' +
-      '<li><b>Run at an easy pace.</b> Walk breaks are fine.</li>' +
-      '<li><b>Can\'t run?</b> Pick another activity on the quest card. It counts as run km, matched by effort: 1 run km = 2 km walk, 7 min bike, 8 min swim, row or elliptical, or 6 min jump rope. Bike, swim, row and elliptical are kind to knees and shins.</li>' +
+      '<li><b>Jump rope in rounds.</b> e.g. 1 min on, 30 s off. Low, easy bounces on the balls of your feet, on wood, rubber or a mat, not concrete.</li>' +
+      '<li><b>Why it stops at 30 min:</b> the story\'s 10 km run would be about 60 min of rope a day, and daily rope that long is a shin-splint risk. 30 min of rope is roughly the effort of a 5 km run.</li>' +
+      '<li><b>Shins or calves sore?</b> Switch the cardio to bike, swim, row or elliptical for a day. They count by effort: 6 min rope = 7 min bike = 8 min swim, row or elliptical.</li>' +
       '<li><b>Miss a day</b> and you land in the Penalty Zone: the streak resets. No extra punishment reps.</li>' +
       '<li><b>Pain is a stop sign.</b> Sore is normal; sharp or joint pain means drop back a week.</li>' +
-      '<li><b>Food follows.</b> The run is added to your calorie target' + (t.run ? ' (today +' + t.run + ' kcal)' : '') + ', with add-on snacks in your meals.</li></ul>' +
-      '<p class="sub">Why a ramp: fitness writers call the full routine too much for beginners and warn about overuse injuries from daily running with no rest (Comicbook, Healthline, Marathon Handbook). Not medical advice.</p>', 'hq-plan', '', 'hunter-plan');
+      '<li><b>Food follows.</b> The cardio is added to your calorie target' + (t.run ? ' (today +' + t.run + ' kcal)' : '') + ', with add-on snacks in your meals.</li></ul>' +
+      '<p class="sub">Why a ramp: fitness writers call the full routine too much for beginners (Healthline, Marathon Handbook, Hevy), and jump rope coaches start beginners at 5–10 minutes and warn about shin splints from doing too much too soon. Not medical advice.</p>', 'hq-plan', '', 'hunter-plan');
   }
 
   function penaltyPanel() {
@@ -644,7 +653,7 @@
       '<li><b>Checkpoint every 4 weeks.</b> Retake your progress photo and redo the mirror check.</li></ul>' +
       '<p class="sub">Targets follow the ISSN protein position stand (Jäger et al. 2017), Helms et al. 2014 and Iraki et al. 2019; training volume and frequency follow Schoenfeld et al. 2016–2017. Estimates, not medical advice.</p>');
     const hq = s.hunter.on && s.hunter.start ? C.hunterTarget(state, a.today) : null;
-    return largeTitle('Plan', 'Hunter\'s Daily Quest' + (hq ? ' · week ' + hq.week : '') + ' · ' + esc(C.PHASES[t.phase].label)) + hunterPlanPanel(t) + goal + training + rules;
+    return largeTitle('Plan', 'Daily Quest' + (hq ? ' · week ' + hq.week : '') + ' · ' + esc(C.PHASES[t.phase].label)) + hunterPlanPanel(t) + goal + training + rules;
   }
 
   /* ================= FOOD ================= */
@@ -854,7 +863,7 @@
         : panel('RECOVERY DAY', '<h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + '</p>' +
           '<button class="btn primary block big" data-action="quick" data-part="rest">Log rest day</button>', 'mission');
       const quest = state.settings.hunter.on ? hunterPanel()
-        : panel('HUNTER\'S DAILY QUEST', '<p class="sub mt0">Push-ups, sit-ups, squats and a run every day, ramped up over 10 weeks.</p>' +
+        : panel('DAILY QUEST', '<p class="sub mt0">The One-Punch routine: push-ups, sit-ups, squats and jump rope every day, 15 → 100 reps over 10 weeks.</p>' +
           '<button class="btn primary block big" data-action="hunter" data-k="on" data-v="on">Accept the Daily Quest</button>', 'mission');
       return largeTitle('Quest', 'The Daily Quest comes first. Gym or home strength is the extra.') + quest +
         '<h2 class="sect">Extra strength</h2>' + modeSeg() + first +
@@ -1050,7 +1059,7 @@
         autoQuest(st.auto.protein, 'Eat ' + tg.protein + ' g protein', f.p + ' / ' + tg.protein + ' g') +
         autoQuest(st.auto.kcal, 'Calories ' + fmtK(tg.lo) + '–' + fmtK(tg.hi), fmtK(f.kcal) + ' kcal') +
         autoQuest(st.auto.weigh, 'Weigh in', st.auto.weigh ? state.weights[t] + ' kg' : 'Home tab') +
-        ('hunter' in st.auto ? autoQuest(st.auto.hunter, 'Hunter\'s Daily Quest', st.auto.hunter ? 'Cleared · +' + C.XP.hunter + ' bonus' : Math.round(C.hunterStatus(state, t).pct * 100) + '%') : '') +
+        ('hunter' in st.auto ? autoQuest(st.auto.hunter, 'Daily Quest · One-Punch routine', st.auto.hunter ? 'Cleared · +' + C.XP.hunter + ' bonus' : Math.round(C.hunterStatus(state, t).pct * 100) + '%') : '') +
         quests.map((q) => {
           const on = done.includes(q.id);
           return '<button class="quest" data-action="quest" data-id="' + esc(q.id) + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
@@ -1264,7 +1273,7 @@
       row('Rest timer sound', seg('set', 'sound', soundOn() ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], 'Rest timer sound')) +
       '<button class="btn small tinted" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
       '<h3 class="sheet-sub">App</h3>' +
-      '<div class="row"><span class="sub">Version 15</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
+      '<div class="row"><span class="sub">Version 16</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
       '<h3 class="sheet-sub">Backup</h3>' +
       '<div class="row"><button class="btn small" data-action="show-backup">Show backup</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
       '<div id="backupBox"></div>' +
@@ -1322,7 +1331,7 @@
         mutate(() => C.hunterAdd(state, t, f, d));
         const now = C.hunterStatus(state, t).complete;
         if (now && !was) toast('Daily Quest cleared · +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP');
-        else if (el.dataset.a && el.dataset.a !== 'run' && d > 0) toast('+' + C.fmtNum(d) + ' run km');
+        else if (el.dataset.a && el.dataset.a !== 'run' && d > 0) toast(el.textContent + ' ' + C.hunterCardio(el.dataset.a).label.toLowerCase());
         const b = $('[data-action="hq"][data-f="' + f + '"][data-d="' + el.dataset.d + '"]'); if (b) b.focus({ preventScroll: true });
         break;
       }
