@@ -13,7 +13,7 @@
   const TAB_KEY = 'system.gym.tab';
   const SHOP_KEY = 'system.gym.shop.v1';
   const SOUND_KEY = 'system.gym.sound';
-  const TABS = ['home', 'plan', 'food', 'log', 'quests', 'stats', 'history'];
+  const TABS = ['quest', 'log', 'food', 'stats', 'quests', 'history'];
   const ATTR_INFO = {
     STR: 'Best estimated 1RMs', END: 'Volume & training days', AGI: 'Cardio minutes',
     VIT: 'Training days', INT: 'Records broken', SEN: 'Daily quests'
@@ -32,7 +32,7 @@
     try { localStorage.setItem('system.gym.questmain', '1'); localStorage.setItem(C.STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
   }
   let draft = loadDraft();
-  let tab = TABS.includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'home';
+  let tab = TABS.includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'quest';
   let a = null; // current analysis
   const ui = { open: {}, recipe: {}, confirmDel: null, skill: null, filter: 'all', query: '', editQuests: false, confirmRestore: false, armStart: null, menuDay: null, weighKg: null, su: null };
   /** One-tap foods for the "Other food" sheet (typical portions, approximate). */
@@ -213,7 +213,7 @@
   function render() {
     a = C.analyze(state, today());
     $('#topLevel').textContent = 'Level ' + a.level.level + ' · ' + (a.rank.rank === 'National' ? 'National' : a.rank.rank + '-Rank');
-    const navTab = tab === 'history' ? 'stats' : tab === 'quests' ? 'home' : tab;
+    const navTab = tab === 'history' || tab === 'quests' ? 'stats' : tab;
     $$('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === navTab ? 'page' : 'false'));
     main.classList.toggle('has-bar', tab === 'log');
     document.body.classList.toggle('has-bar', tab === 'log');
@@ -273,17 +273,6 @@
       '</svg>';
   }
 
-  function goalLine() {
-    const tr = C.weightTrend(state, a.today);
-    const cp = C.checkpoint(state, a.today);
-    const bits = ['<b>' + esc(C.PHASES[state.settings.plan.phase].label) + '</b>'];
-    if (tr.current) bits.push(tr.current.toFixed(1) + ' kg');
-    if (tr.rate1 != null) bits.push(signed(tr.rate1) + ' kg/wk');
-    if (state.settings.plan.start) bits.push('Week ' + cp.week);
-    if (state.settings.plan.start) bits.push(cp.due ? '<span class="accent">Checkpoint today</span>' : 'Checkpoint in ' + plural(cp.next, 'day'));
-    return '<p class="goal-line">' + bits.join(' · ') + '</p>';
-  }
-
   function statusWindow() {
     const lv = a.level, st = a.streak;
     return panel('STATUS',
@@ -299,45 +288,6 @@
       'status');
   }
 
-  function ringSvg(rings) {
-    let s = '<svg class="rings" viewBox="0 0 120 120" aria-hidden="true">';
-    rings.forEach((r, i) => {
-      const rad = 52 - i * 15, c = 2 * Math.PI * rad, pct = Math.max(0, Math.min(1, r.pct));
-      s += '<circle cx="60" cy="60" r="' + rad + '" fill="none" stroke="' + r.color + '" stroke-opacity="0.22" stroke-width="12"/>' +
-        '<circle cx="60" cy="60" r="' + rad + '" fill="none" stroke="' + r.color + '" stroke-width="12" stroke-linecap="round" transform="rotate(-90 60 60)"' +
-        ' stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - pct)).toFixed(1) + '"' + (pct ? '' : ' stroke-opacity="0"') + '/>';
-    });
-    return s + '</svg>';
-  }
-  /** Third activity ring: the Daily Quest when it is on. */
-  function questRing() {
-    const st = C.hunterStatus(state, a.today);
-    if (!st.target || !state.settings.hunter.on) return null;
-    return { color: 'var(--r3)', pct: st.target.rest ? 1 : st.pct, label: 'Quest', val: st.target.rest ? 'Rest day' : st.complete ? 'Cleared' : Math.round(st.pct * 100) + '%', unit: '' };
-  }
-  function todayCard() {
-    const t = targets();
-    const f = C.foodTotals(state, a.today);
-    const pd = C.planDay(state, a.today);
-    const done = a.todayQuests.auto.mission;
-    const rings = [
-      { color: 'var(--r1)', pct: f.kcal / t.kcal, label: 'Calories', val: fmtK(f.kcal) + ' / ' + fmtK(t.kcal), unit: 'kcal' },
-      { color: 'var(--r2)', pct: f.p / t.protein, label: 'Protein', val: f.p + ' / ' + t.protein, unit: 'g' },
-      questRing() || { color: 'var(--r3)', pct: done ? 1 : 0, label: pd.ex.length ? 'Workout' : 'Recovery', val: done ? 'Done' : pd.ex.length ? pd.name : 'Rest', unit: '' }
-    ];
-    const legend = rings.map((r) => '<div class="rl"><span class="rk" style="color:' + r.color + '">' + r.label + '</span><span class="rv">' + esc(r.val) + (r.unit ? ' <small>' + r.unit + '</small>' : '') + '</span></div>').join('');
-    const lv = a.level, st = a.streak;
-    const total = a.todayQuests.autoTotal + state.settings.quests.length;
-    return '<section class="panel today">' +
-      '<div class="today-top">' + ringSvg(rings) + '<div class="legend-col">' + legend + '</div></div>' +
-      '<button class="level-row" data-tab="quests"><div class="lr-top"><span><b>Level ' + lv.level + '</b> · ' + esc(a.rank.rank === 'National' ? 'National' : a.rank.rank + '-Rank') + '</span>' +
-      '<span class="muted">' + (st.current ? st.current + '-day streak' : 'No streak yet') + ' · Quests ' + a.todayQuests.doneCount + '/' + total + ' ›</span></div>' +
-      '<div class="xpbar" role="progressbar" aria-label="XP to next level" aria-valuemin="0" aria-valuemax="' + lv.need + '" aria-valuenow="' + lv.into + '"><i style="width:' + (lv.pct * 100).toFixed(1) + '%"></i></div></button>' +
-      (state.settings.profile.done ? goalLine() : '') + '</section>';
-  }
-
-  /* ---------- Hunter's Daily Quest ---------- */
-  const HQ_ROWS = [['push', 'Push-ups', [-10, 10, 25]], ['sit', 'Sit-ups', [-10, 10, 25]], ['squat', 'Squats', [-10, 10, 25]], ['km', 'Run', [-0.5, 0.5, 1]]];
   function hunterStreak() {
     let n = 0;
     for (let d = a.today, i = 0; i < 400; i++, d = C.addDays(d, -1)) {
@@ -349,86 +299,117 @@
     }
     return n;
   }
-  function hunterPanel() {
-    const st = C.hunterStatus(state, a.today), t = st.target;
-    if (!t || !state.settings.hunter.on) return '';
-    const y = C.addDays(a.today, -1);
-    const ys = C.hunterStatus(state, y);
-    const streak = hunterStreak();
-    let h = '<section class="panel hunter" id="hunter"><div class="hq-head"><span class="n-ico" aria-hidden="true">!</span><div class="hq-ttl"><div class="hq-k">Daily Quest</div>' +
-      '<div class="hq-t">One-Punch routine</div></div><span class="hq-w">Week ' + t.week + (t.full ? ' · full quest' : ' of 10') + '</span></div>';
-    if (ys.counts && !ys.complete && y >= state.settings.hunter.start) h += '<div class="hq-pen"><b>Penalty Zone.</b> Yesterday\'s quest was not cleared. The quest streak starts again today.</div>';
-    if (t.rest) {
-      h += '<p class="sub">Sunday: the System grants rest. Recover; the quest resumes tomorrow.</p>' +
-        '<div class="hq-row"><div class="hq-top"><span class="hq-l">Tomorrow\'s cardio</span></div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>';
-    } else {
-      h += HQ_ROWS.map((r) => {
-        if (r[0] === 'km') return cardioRow(st, t);
-        const f = r[0], done = st.done[f], goal = t[f], ok = done >= goal;
-        const unit = f === 'km' ? ' km' : '';
-        return '<div class="hq-row' + (ok ? ' ok' : '') + '"><div class="hq-top"><span class="hq-l">' + (ok ? '✓ ' : '') + r[1] + '</span><span class="num">' +
-          (f === 'km' ? done.toFixed(1) : done) + ' / ' + goal + unit + '</span></div>' + bar(done, goal, ok ? 'ok' : '', r[1]) +
-          '<div class="hq-btns">' + r[2].map((d) => '<button class="btn small' + (d < 0 ? ' ghost' : ' tinted') + '" data-action="hq" data-f="' + f + '" data-d="' + d + '"' +
-            (d < 0 && !done ? ' disabled' : '') + ' aria-label="' + (d < 0 ? 'Undo ' : 'Add ') + Math.abs(d) + unit + ' ' + r[1] + '">' + (d > 0 ? '+' : '−') + Math.abs(d) + (f === 'km' ? ' km' : '') + '</button>').join('') + '</div></div>';
-      }).join('');
-      h += st.complete ? '<p class="cleared">Quest cleared · +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP</p>'
-        : '<p class="sub">Split it up through the day. Shins sore? Switch the cardio to bike or swim above for a day. Stop if something hurts.</p>';
-    }
-    h += '<p class="sub hq-streak">' + (streak ? streak + '-day quest streak' : 'Clear today to start a quest streak') + '</p>';
-    return h + '</section>';
-  }
+  /* ================= QUEST: the System's daily quest window ================= */
+  const Q_ROWS = [['push', 'Push-ups'], ['sit', 'Sit-ups'], ['squat', 'Squats']];
   const IMPACT = { high: 'High impact', low: 'Low impact', none: 'No impact' };
   function cardioChips() {
     const id = C.hunterCardio(state.settings.hunter.cardio).id;
-    return '<div class="hq-acts" role="group" aria-label="Activity for the run">' + C.HUNTER_CARDIO.map((x) =>
+    return '<div class="hq-acts" role="group" aria-label="Cardio">' + C.HUNTER_CARDIO.map((x) =>
       '<button class="hq-chip" data-action="hq-act" data-v="' + x.id + '" aria-pressed="' + (x.id === id) + '">' + esc(x.label) + '</button>').join('') + '</div>';
   }
-  /** One line on what the picked activity is worth, e.g. "7 min bike = 1 run km · Low impact". */
-  function cardioWorth() {
-    const c = C.hunterCardio(state.settings.hunter.cardio);
-    return c.id === 'run' ? 'Running · High impact' : (c.unit === 'km' ? C.fmtNum(c.per) + ' km' : c.per + ' min') + ' ' + esc(c.label.toLowerCase()) + ' = 1 run km · ' + IMPACT[c.impact];
+  function sysRow(name, done, goal, unit, f, plus, minus, plusLabel, minusLabel) {
+    const ok = done >= goal;
+    return '<div class="sys-row' + (ok ? ' ok' : '') + '"><span class="sys-n">' + (ok ? '✓ ' : '') + esc(name) + '</span>' +
+      '<span class="sys-c">[' + done + '/' + goal + (unit ? ' ' + unit : '') + ']</span>' +
+      '<button class="sys-b sys-m" data-action="hq" data-f="' + f + '" data-d="' + minus + '"' + (done ? '' : ' disabled') + ' aria-label="Undo ' + esc(minusLabel) + '">−</button>' +
+      '<button class="sys-b" data-action="hq" data-f="' + f + '" data-d="' + plus + '" aria-label="Add ' + esc(plusLabel) + '">' + esc(plusLabel) + '</button></div>';
   }
-  function cardioRow(st, t) {
-    const c = C.hunterCardio(state.settings.hunter.cardio), done = st.done.km, goal = t.km, ok = done >= goal;
-    const left = C.kmToCardio(c.id, goal - done);
-    const chips = cardioChips();
-    const amt = (d) => (c.unit === 'km' ? C.fmtNum(Math.abs(d)) + ' km' : Math.abs(d) + ' min');
-    const btns = c.steps.map((d) => {
-      const km = C.cardioToKm(c.id, d);
-      return '<button class="btn small' + (d < 0 ? ' ghost' : ' tinted') + '" data-action="hq" data-f="km" data-d="' + km + '" data-a="' + c.id + '"' +
-        (d < 0 && !done ? ' disabled' : '') + ' aria-label="' + (d < 0 ? 'Undo ' : 'Add ') + amt(d) + ' ' + esc(c.label) + '">' + (d > 0 ? '+' : '−') + amt(d) + '</button>';
-    }).join('');
-    const note = '<p class="sub hq-note">' + IMPACT[c.impact] + (c.id === 'rope' ? ' · soft floor or mat, split into rounds' : '') +
-      (ok ? '' : ' · ' + (c.unit === 'km' ? C.fmtNum(left) + ' km' : left + ' min') + ' to go') + '</p>';
-    const inUnit = (km) => (c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, km)) + ' km' : Math.round(km * c.per) + ' min');
-    return '<div class="hq-row' + (ok ? ' ok' : '') + '"><div class="hq-top"><span class="hq-l">' + (ok ? '✓ ' : '') + esc(c.label) + '</span><span class="num">' +
-      (c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, done)) : Math.round(done * c.per)) + ' / ' + inUnit(goal) + '</span></div>' + bar(done, goal, ok ? 'ok' : '', 'Run') + chips +
-      '<div class="hq-btns">' + btns + '</div>' + note + '</div>';
-  }
-  function hunterPlanPanel(t) {
+  function questWindow() {
     const h = state.settings.hunter;
+    if (!h.on) {
+      return '<section class="sys" id="hunter"><div class="sys-head"><span class="sys-ico">!</span>NOTIFICATION</div>' +
+        '<p class="sys-title">A daily quest is waiting.</p><p class="sys-txt">Push-ups, sit-ups, squats and jump rope. Every day.</p>' +
+        '<button class="sys-accept" data-action="hunter" data-k="on" data-v="on">Accept</button></section>';
+    }
+    const st = C.hunterStatus(state, a.today), t = st.target;
+    const y = C.addDays(a.today, -1), ys = C.hunterStatus(state, y);
+    let body = '';
+    if (ys.counts && !ys.complete && y >= h.start) body += '<p class="sys-pen">PENALTY ZONE · Yesterday\'s quest failed. Streak reset.</p>';
+    if (t.rest) {
+      body += '<p class="sys-title">Rest day</p><p class="sys-txt">No quest today. Recover. The quest returns tomorrow.</p>';
+    } else {
+      const c = C.hunterCardio(h.cardio);
+      const step = t.push <= 30 ? 5 : 10;
+      body += '<p class="sys-title">[Daily Quest: Strength Training]</p><p class="sys-goal">GOAL</p>' +
+        Q_ROWS.map((r) => sysRow(r[1], st.done[r[0]], t[r[0]], '', r[0], step, -step, '+' + step, step + ' ' + r[1])).join('');
+      const per = c.per, done = c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, st.done.km)) : Math.round(st.done.km * per);
+      const goal = c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, t.km)) : Math.round(t.km * per);
+      const big = c.steps[2], small = c.steps[0];
+      const lbl = (v) => (c.unit === 'km' ? '+' + C.fmtNum(v) + ' km' : '+' + v + ' min');
+      body += sysRow(c.label, +done, +goal, c.unit, 'km', C.cardioToKm(c.id, big), C.cardioToKm(c.id, small), lbl(big), Math.abs(small) + ' ' + c.unit + ' ' + c.label);
+      body += st.complete
+        ? '<p class="sys-done">QUEST COMPLETE</p><p class="sys-txt">Reward: +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP</p>'
+        : '<p class="sys-warn">WARNING: Leave the quest unfinished and the System will apply a penalty.</p>';
+    }
+    const streak = hunterStreak();
+    return '<section class="sys" id="hunter"><div class="sys-head"><span class="sys-ico">!</span>QUEST INFO<span class="sys-wk">Week ' + t.week + '</span></div>' + body +
+      '<p class="sys-foot">' + (streak ? streak + '-day streak' : 'Clear today to start a streak') + ' · Level ' + a.level.level + '</p></section>';
+  }
+  function questInfo() {
+    const h = state.settings.hunter, c = C.hunterCardio(h.cardio);
     const cur = h.on && h.start ? C.hunterTarget(state, a.today) : null;
-    const c = C.hunterCardio(h.cardio);
     const amt = (km) => (c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, km)) + ' km' : Math.round(km * c.per) + ' min');
     const rows = C.HUNTER_LEVELS.map((lv, i) => '<tr' + (cur && cur.level === i + 1 ? ' class="cur"' : '') + '><td>Week ' + (i + 1) + (i === 9 ? '+' : '') + '</td><td>' + lv.reps + '</td><td>' + amt(lv.km) + '</td></tr>').join('');
-    return panel('DAILY QUEST',
-      '<p class="sub mt0">Inspired by Saitama\'s routine in <i>One-Punch Man</i>: 100 push-ups, 100 sit-ups, 100 squats and a 10 km run, every day. ' +
-      'Here it starts at 15 reps and climbs to 100 over 10 weeks, with jump rope in place of the run. The Gym / Home strength plan is the optional extra.</p>' +
-      seg('hunter', 'on', h.on ? 'on' : 'off', [['on', 'Quest on'], ['off', 'Off']], 'Daily Quest') +
-      (h.on ? '<div class="hq-pick"><div class="hq-l">Cardio</div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>' : '') +
-      '<table class="hq-table"><thead><tr><th></th><th>Push-ups, sit-ups, squats</th><th>' + esc(c.label) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-      '<ul class="rules">' +
-      '<li><b>Every day except Sunday.</b> Sunday is rest; it never breaks your streak.</li>' +
-      '<li><b>Split it up.</b> Sets of 10–25 through the day count. Knee push-ups count while you build up.</li>' +
-      '<li><b>Jump rope in rounds.</b> e.g. 1 min on, 30 s off. Low, easy bounces on the balls of your feet, on wood, rubber or a mat, not concrete.</li>' +
-      '<li><b>Why it stops at 30 min:</b> the story\'s 10 km run would be about 60 min of rope a day, and daily rope that long is a shin-splint risk. 30 min of rope is roughly the effort of a 5 km run.</li>' +
-      '<li><b>Shins or calves sore?</b> Switch the cardio to bike, swim, row or elliptical for a day. They count by effort: 6 min rope = 7 min bike = 8 min swim, row or elliptical.</li>' +
-      '<li><b>Miss a day</b> and you land in the Penalty Zone: the streak resets. No extra punishment reps.</li>' +
-      '<li><b>Pain is a stop sign.</b> Sore is normal; sharp or joint pain means drop back a week.</li>' +
-      '<li><b>Food follows.</b> The cardio is added to your calorie target' + (t.run ? ' (today +' + t.run + ' kcal)' : '') + ', with add-on snacks in your meals.</li></ul>' +
-      '<p class="sub">Why a ramp: fitness writers call the full routine too much for beginners (Healthline, Marathon Handbook, Hevy), and jump rope coaches start beginners at 5–10 minutes and warn about shin splints from doing too much too soon. Not medical advice.</p>', 'hq-plan', '', 'hunter-plan');
+    return '<details class="panel q-info"><summary>Quest info</summary>' +
+      '<p class="sub">Saitama\'s routine from <i>One-Punch Man</i> (100 push-ups, sit-ups, squats + 10 km), ramped from 15 to 100 reps over 10 weeks. Sunday is rest.</p>' +
+      '<div class="hq-l">Cardio</div>' + cardioChips() +
+      '<p class="sub hq-note">' + IMPACT[c.impact] + (c.id === 'rope' ? ' · use a mat or wood floor, go in rounds' : '') + '. Sore shins? Pick bike or swim for a day.</p>' +
+      '<table class="hq-table"><thead><tr><th></th><th>Reps</th><th>' + esc(c.label) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<p class="sub">Rope stops at 30 min: 60 min a day is a shin-splint risk. Pain is a stop sign. Not medical advice.</p>' +
+      seg('hunter', 'on', h.on ? 'on' : 'off', [['on', 'Quest on'], ['off', 'Off']], 'Daily Quest') + '</details>';
+  }
+  function viewQuest() {
+    return (state.settings.profile.done ? '' : setupPanel()) + questWindow() + questInfo();
   }
 
+  function goalPanel() {
+    const s = state.settings;
+    const t = targets();
+    const phases = Object.keys(C.PHASES).map((k) =>
+      '<button class="phase-btn" data-action="phase" data-phase="' + k + '" aria-pressed="' + (s.plan.phase === k) + '"><strong>' + C.PHASES[k].label + '</strong><span>' + esc(C.PHASES[k].check) + '</span></button>').join('');
+    const adv = C.adjustAdvice(state, a.today);
+    const advice = adv
+      ? '<div class="advice"><p>' + esc(adv.text) + '</p><button class="btn small primary" data-action="apply-adjust" data-delta="' + adv.delta + '">Apply ' + (adv.delta > 0 ? '+' : '−') + Math.abs(adv.delta) + ' kcal</button></div>'
+      : '<p class="sub">' + (C.weightTrend(state, a.today).rate1 == null ? 'Weekly calorie advice starts after 2 weeks of weigh-ins (at least 3 a week).' : 'Your weight is moving at the right speed. No change needed this week.') + '</p>';
+    const adj = s.plan.kcalAdjust ? '<p class="sub">Manual adjustment: ' + (s.plan.kcalAdjust > 0 ? '+' : '−') + Math.abs(s.plan.kcalAdjust) + ' kcal · <button class="linkbtn" data-action="reset-adjust">reset</button></p>' : '';
+    return panel('GOAL',
+      '<p class="sub mt0">Pick your phase with the mirror check: morning, before eating, good light, relaxed.</p>' +
+      '<div class="phases" role="group" aria-label="Phase">' + phases + '</div>' +
+      '<div class="target-big"><span class="num">' + fmtK(t.kcal) + '</span><span>kcal a day</span></div>' +
+      '<div class="macros">' +
+      '<div class="m"><span class="num">' + t.protein + ' g</span><small>protein · 2.2 g/kg</small></div>' +
+      '<div class="m"><span class="num">' + t.fat + ' g</span><small>fat</small></div>' +
+      '<div class="m"><span class="num">' + t.carbs + ' g</span><small>carbs</small></div></div>' +
+      '<p class="sub">' + esc(C.PHASES[t.phase].rate) + '. Maintenance ≈ ' + fmtK(t.maint) + ' kcal (Mifflin-St Jeor × ' + C.ACTIVITY + ' at ' + t.kg + ' kg). It is an estimate, so the weekly check below corrects it.</p>' +
+      advice + adj, '', '', 'goal');
+  }
+  function weeklyPlan() {
+    const s = state.settings;
+    const week = C.PLAN_WEEK.map((k, i) => {
+      const d = C.PLAN[s.plan.mode][k];
+      const cls = C.TRAIN_KEYS.includes(k) ? 'pw tr' : 'pw';
+      return '<div class="' + cls + '"><b>' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] + '</b>' + esc(d ? d.name : C.REST_DAYS[k].name.split(' ')[0]) + '</div>';
+    }).join('');
+    const days = C.TRAIN_KEYS.map((k) => {
+      const d = C.PLAN[s.plan.mode][k];
+      return '<div class="pday"><h3>' + esc(d.name) + '<small>' + esc(d.focus) + '</small></h3><ul class="ex-list">' +
+        d.ex.map((t2) => '<li><span class="exn">' + pic(t2.id, 'sm') + esc(exName(t2.id)) + '</span><span>' + esc(C.targetText(t2)) + '</span></li>').join('') + '</ul>' +
+        '<button class="btn small block" data-action="start-plan" data-day="' + k + '">' + (ui.armStart === k ? 'Replace your current draft?' : 'Start ' + esc(d.name)) + '</button></div>';
+    }).join('');
+    return panel('WEEKLY PLAN',
+      '<p class="sub mt0">Upper / Lower, 4 days a week. Every muscle is trained twice a week, with a walk or rest day after each pair. ' + esc(C.MODE_NOTE[s.plan.mode]) + '</p>' +
+      '<div class="pweek">' + week + '</div><div class="pdays">' + days + '</div>', '', '', 'training');
+  }
+  function trainRules() {
+    return panel('TRAINING RULES',
+      '<ul class="rules">' +
+      '<li><b>Add weight or reps.</b> When every set hits the top of its range, the Log suggests the next step (+2.5 kg, or +1 kg on light dumbbells).</li>' +
+      '<li><b>Train close to failure.</b> End most sets with 1–2 reps left; the last set can go all the way.</li>' +
+      '<li><b>Rest.</b> 2–3 min between sets of the big lifts, 60–90 s on small exercises.</li>' +
+      '<li><b>Protein every day.</b> Keep it at target on rest days too; carbs and fat are what you adjust.</li>' +
+      '<li><b>Checkpoint every 4 weeks.</b> Retake your progress photo and redo the mirror check.</li></ul>' +
+      '<p class="sub">Targets follow the ISSN protein position stand (Jäger et al. 2017), Helms et al. 2014 and Iraki et al. 2019; training volume and frequency follow Schoenfeld et al. 2016–2017. Estimates, not medical advice.</p>');
+  }
   function penaltyPanel() {
     return panel('PENALTY ZONE',
       '<p>Streak lost. The System has noted your absence.<br>Log a training or rest day to begin a new streak.</p>', 'penalty');
@@ -437,7 +418,7 @@
   function checkpointPanel() {
     return panel('CHECKPOINT',
       '<p class="sub mt0">Four more weeks done. Take a progress photo in the same spot and light as last time, then do the mirror check. If your abs now show on a cut, switch to lean gain.</p>' +
-      '<button class="btn block" data-tab="plan">Review phase</button>', 'checkpoint');
+      '<button class="btn block" data-tab="food" data-anchor="goal">Review phase</button>', 'checkpoint');
   }
 
   function missionPanel() {
@@ -496,46 +477,6 @@
     return panel('WEIGH-IN',
       info + stepper('w', 'kg', 'Weight', 'big') +
       '<button class="btn block big' + (todayKg ? ' tinted' : ' primary') + '" data-action="weigh">' + (todayKg ? 'Update · logged ' + todayKg + ' kg' : 'Save weight') + '</button>');
-  }
-
-  function trainedToday() {
-    const t = a.today;
-    const q = state.sessions['quick-' + t];
-    const btns = C.PARTS.map((p) => {
-      const d = C.daysSince(a, p);
-      const pressed = !!(q && q.parts.includes(p));
-      const cls = d === 0 ? 'done' : d === null ? 'never' : d <= 2 ? 'warm' : 'ok';
-      const meta = pressed ? 'Done today · +' + C.XP.quickPart : d === 0 ? 'Done today' : d === null ? 'No record' : d === 1 ? '1 day ago' : d + ' days ago';
-      return '<button class="part-btn ' + cls + '" data-action="quick" data-part="' + p + '" aria-pressed="' + pressed + '">' +
-        '<span class="pdot" aria-hidden="true"></span><span class="pname">' + C.PART_LABEL[p] + '</span><span class="pmeta">' + meta + '</span></button>';
-    }).join('');
-    const rest = !!(q && q.rest);
-    const restBtn = '<button class="part-btn rest" data-action="quick" data-part="rest" aria-pressed="' + rest + '">' +
-      '<span class="pname">Rest day</span><span class="pmeta">' + (rest ? 'Logged · streak kept' : 'Keeps your streak') + '</span></button>';
-    const nu = C.nextUp(a);
-    const next = nu
-      ? '<p class="next-up">Longest rested: <b>' + C.PART_LABEL[nu.part] + '</b> · ' + (nu.days === null ? 'never trained' : plural(nu.days, 'day')) + '</p>'
-      : '<p class="next-up">Every body part cleared today.</p>';
-    return panel('QUICK LOG', '<p class="sub mt0">Trained without the workout screen? One tap logs a body part.</p><div class="part-grid">' + btns + restBtn + '</div>' + next);
-  }
-
-  function weekStrip() {
-    const start = C.weekStart(a.today);
-    const L = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
-    const cells = L.map((l, i) => {
-      const k = C.addDays(start, i);
-      const d = a.days[k];
-      const parts = d ? C.PARTS.filter((p) => d.parts.has(p)) : [];
-      const dots = parts.map((p) => '<i class="dot p-' + p + '" title="' + C.PART_LABEL[p] + '"></i>').join('');
-      const rest = d && d.rest && !parts.length;
-      const pk = C.PLAN_WEEK[i];
-      const cls = (k === a.today ? ' today' : '') + (k > a.today ? ' future' : '') + (C.TRAIN_KEYS.includes(pk) ? ' plan-train' : '');
-      const label = l + ' ' + C.parseKey(k).getDate() + ' (plan: ' + DAY_ABBR[pk] + '): ' + (parts.length ? parts.map((p) => C.PART_LABEL[p]).join(', ') : rest ? 'rest' : 'nothing logged');
-      return '<div class="wday' + cls + '" aria-label="' + esc(label) + '"><span class="wl">' + l.slice(0, 1) + '</span><span class="wn">' +
-        C.parseKey(k).getDate() + '</span><span class="wp">' + DAY_ABBR[pk] + '</span><span class="dots">' + dots + '</span>' + (rest ? '<span class="rest-lbl">REST</span>' : '') + '</div>';
-    }).join('');
-    const legend = C.PARTS.map((p) => '<span><i class="dot p-' + p + '"></i>' + C.PART_LABEL[p] + '</span>').join('');
-    return panel('THIS WEEK', '<div class="week">' + cells + '</div><div class="legend">' + legend + '</div>');
   }
 
   function radar(attrs) {
@@ -600,62 +541,6 @@
     return panel('RECENT CLEARS', '<ul class="list">' + items + '</ul>', '', '<button class="btn small ghost" data-tab="history">See all</button>');
   }
 
-  function viewHome() {
-    const cp = C.checkpoint(state, a.today);
-    const d = C.parseKey(a.today).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    return largeTitle('Today', esc(d)) + (state.settings.profile.done ? '' : setupPanel()) + hunterPanel() + todayCard() + (a.streak.lost ? penaltyPanel() : '') +
-      (cp.due ? checkpointPanel() : '') + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday();
-  }
-
-  /* ================= PLAN ================= */
-  function viewPlan() {
-    const s = state.settings;
-    const t = targets();
-    const phases = Object.keys(C.PHASES).map((k) =>
-      '<button class="phase-btn" data-action="phase" data-phase="' + k + '" aria-pressed="' + (s.plan.phase === k) + '"><strong>' + C.PHASES[k].label + '</strong><span>' + esc(C.PHASES[k].check) + '</span></button>').join('');
-    const adv = C.adjustAdvice(state, a.today);
-    const advice = adv
-      ? '<div class="advice"><p>' + esc(adv.text) + '</p><button class="btn small primary" data-action="apply-adjust" data-delta="' + adv.delta + '">Apply ' + (adv.delta > 0 ? '+' : '−') + Math.abs(adv.delta) + ' kcal</button></div>'
-      : '<p class="sub">' + (C.weightTrend(state, a.today).rate1 == null ? 'Weekly calorie advice starts after 2 weeks of weigh-ins (at least 3 a week).' : 'Your weight is moving at the right speed. No change needed this week.') + '</p>';
-    const adj = s.plan.kcalAdjust ? '<p class="sub">Manual adjustment: ' + (s.plan.kcalAdjust > 0 ? '+' : '−') + Math.abs(s.plan.kcalAdjust) + ' kcal · <button class="linkbtn" data-action="reset-adjust">reset</button></p>' : '';
-    const goal = panel('GOAL',
-      '<p class="sub mt0">Pick your phase with the mirror check: morning, before eating, good light, relaxed.</p>' +
-      '<div class="phases" role="group" aria-label="Phase">' + phases + '</div>' +
-      '<div class="target-big"><span class="num">' + fmtK(t.kcal) + '</span><span>kcal a day</span></div>' +
-      '<div class="macros">' +
-      '<div class="m"><span class="num">' + t.protein + ' g</span><small>protein · 2.2 g/kg</small></div>' +
-      '<div class="m"><span class="num">' + t.fat + ' g</span><small>fat</small></div>' +
-      '<div class="m"><span class="num">' + t.carbs + ' g</span><small>carbs</small></div></div>' +
-      '<p class="sub">' + esc(C.PHASES[t.phase].rate) + '. Maintenance ≈ ' + fmtK(t.maint) + ' kcal (Mifflin-St Jeor × ' + C.ACTIVITY + ' at ' + t.kg + ' kg). It is an estimate, so the weekly check below corrects it.</p>' +
-      advice + adj);
-    const week = C.PLAN_WEEK.map((k, i) => {
-      const d = C.PLAN[s.plan.mode][k];
-      const cls = C.TRAIN_KEYS.includes(k) ? 'pw tr' : 'pw';
-      return '<div class="' + cls + '"><b>' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] + '</b>' + esc(d ? d.name : C.REST_DAYS[k].name.split(' ')[0]) + '</div>';
-    }).join('');
-    const days = C.TRAIN_KEYS.map((k) => {
-      const d = C.PLAN[s.plan.mode][k];
-      return '<div class="pday"><h3>' + esc(d.name) + '<small>' + esc(d.focus) + '</small></h3><ul class="ex-list">' +
-        d.ex.map((t2) => '<li><span class="exn">' + pic(t2.id, 'sm') + esc(exName(t2.id)) + '</span><span>' + esc(C.targetText(t2)) + '</span></li>').join('') + '</ul>' +
-        '<button class="btn small block" data-action="start-plan" data-day="' + k + '">' + (ui.armStart === k ? 'Replace your current draft?' : 'Start ' + esc(d.name)) + '</button></div>';
-    }).join('');
-    const training = panel('EXTRA STRENGTH',
-      '<div class="seg" role="group" aria-label="Where you train">' +
-      ['gym', 'home'].map((m) => '<button data-action="mode" data-mode="' + m + '" aria-pressed="' + (s.plan.mode === m) + '">' + (m === 'gym' ? 'Gym' : 'Home') + '</button>').join('') + '</div>' +
-      '<p class="sub"><b>Optional, on top of the Daily Quest.</b> Upper / Lower, 4 days a week. Every muscle is trained twice a week, with a walk or rest day after each pair. ' + esc(C.MODE_NOTE[s.plan.mode]) + '</p>' +
-      '<div class="pweek">' + week + '</div><div class="pdays">' + days + '</div>', '', '', 'training');
-    const rules = panel('RULES',
-      '<ul class="rules">' +
-      '<li><b>Add weight or reps.</b> When every set hits the top of its range, the Log suggests the next step (+2.5 kg, or +1 kg on light dumbbells).</li>' +
-      '<li><b>Train close to failure.</b> End most sets with 1–2 reps left; the last set can go all the way.</li>' +
-      '<li><b>Rest.</b> 2–3 min between sets of the big lifts, 60–90 s on small exercises.</li>' +
-      '<li><b>Protein every day.</b> Keep it at target on rest days too; carbs and fat are what you adjust.</li>' +
-      '<li><b>Checkpoint every 4 weeks.</b> Retake your progress photo and redo the mirror check.</li></ul>' +
-      '<p class="sub">Targets follow the ISSN protein position stand (Jäger et al. 2017), Helms et al. 2014 and Iraki et al. 2019; training volume and frequency follow Schoenfeld et al. 2016–2017. Estimates, not medical advice.</p>');
-    const hq = s.hunter.on && s.hunter.start ? C.hunterTarget(state, a.today) : null;
-    return largeTitle('Plan', 'Daily Quest' + (hq ? ' · week ' + hq.week : '') + ' · ' + esc(C.PHASES[t.phase].label)) + hunterPlanPanel(t) + goal + training + rules;
-  }
-
   /* ================= FOOD ================= */
   function recipeCard(m, t) {
     const open = !!ui.recipe[m.id];
@@ -699,7 +584,7 @@
       '<li><div><div class="t">' + esc(k.name) + '</div><div class="s">' + esc(k.why) + '</div></div></li>').join('') + '</ul>');
     const swaps = panel('SWAPS', '<p class="sub mt0">Keep the portion and the day stays close to target.</p><ul class="list">' + C.SWAPS.map((s) =>
       '<li><div><div class="t">' + esc(s[0]) + '</div><div class="s">⇄ ' + esc(s[1]) + '</div></div></li>').join('') + '</ul>');
-    return largeTitle('Food', 'Today: ' + fmtK(C.foodTotals(state, a.today).kcal) + ' of ' + fmtK(t.kcal) + ' kcal') + fuelPanel(true) + recipes + panel('SHOPPING LIST', shopBody) + kitchen + swaps;
+    return largeTitle('Food', 'Today: ' + fmtK(C.foodTotals(state, a.today).kcal) + ' of ' + fmtK(t.kcal) + ' kcal') + fuelPanel(true) + recipes + panel('SHOPPING LIST', shopBody) + kitchen + swaps + goalPanel();
   }
 
   /* ================= LOG ================= */
@@ -857,17 +742,9 @@
         const d = C.PLAN[mode][k];
         return '<button class="pick" data-action="start-plan" data-day="' + k + '"><span><span class="t">' + esc(d.name) + '</span><br><span class="s">' + esc(d.focus) + '</span></span><span class="chev" aria-hidden="true">›</span></button>';
       }).join('');
-      const first = pd.ex.length
-        ? panel('TODAY\'S WORKOUT', '<h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + ' · ' + plural(pd.ex.length, 'exercise') + '</p>' +
-          '<button class="btn primary block big" data-action="start-plan" data-day="' + pd.key + '">Start ' + esc(pd.name) + '</button>', 'mission')
-        : panel('RECOVERY DAY', '<h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + '</p>' +
-          '<button class="btn primary block big" data-action="quick" data-part="rest">Log rest day</button>', 'mission');
-      const quest = state.settings.hunter.on ? hunterPanel()
-        : panel('DAILY QUEST', '<p class="sub mt0">The One-Punch routine: push-ups, sit-ups, squats and jump rope every day, 15 → 100 reps over 10 weeks.</p>' +
-          '<button class="btn primary block big" data-action="hunter" data-k="on" data-v="on">Accept the Daily Quest</button>', 'mission');
-      return largeTitle('Quest', 'The Daily Quest comes first. Gym or home strength is the extra.') + quest +
-        '<h2 class="sect">Extra strength</h2>' + modeSeg() + first +
-        panel('OTHER WORKOUTS', others) + '<button class="btn block tinted" data-action="open-picker">+ Single exercise</button>';
+      return largeTitle('Train', 'Gym or home: same plan, switch any time.') + modeSeg() + missionPanel() +
+        panel('OTHER WORKOUTS', others) + '<button class="btn block tinted" data-action="open-picker">+ Single exercise</button>' +
+        '<details class="panel q-info"><summary>Weekly plan &amp; rules</summary>' + weeklyPlan() + trainRules() + '</details>';
     }
     const total = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0);
     const nDone = draft.exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0);
@@ -1078,7 +955,7 @@
       '<span class="prog">' + q.progress + '/' + q.target + '</span><span class="qx">+' + C.XP.weeklyQuest + '</span></div>').join('') +
       '<div class="row between bonus"><span class="sub">All three for +' + C.XP.weeklyAll + ' XP</span><span class="num">' + w.doneCount + ' / 3</span></div>' +
       '<p class="countdown">WEEK ' + esc(fmtShort(ws)) + ' – ' + esc(fmtShort(C.addDays(ws, 6))) + ' · RESETS MONDAY</p>';
-    return largeTitle('Quests', 'Every quest +' + C.XP.dailyQuest + ' XP', '<button class="btn small ghost" data-tab="home">‹ Today</button>') + (a.streak.lost ? penaltyPanel() : '') +
+    return largeTitle('Quests', 'Every quest +' + C.XP.dailyQuest + ' XP', '<button class="btn small ghost" data-tab="stats">‹ Stats</button>') + (a.streak.lost ? penaltyPanel() : '') +
       panel('DAILY QUESTS', '<p class="sub qintro">Every quest +' + C.XP.dailyQuest + ' XP. Automatic quests tick themselves from your plan, food and weigh-in.</p>' + daily, '', editBtn) +
       panel('WEEKLY QUESTS', weekly);
   }
@@ -1169,7 +1046,8 @@
       ['Cardio min', Math.round(T.cardioMin)], ['Weigh-ins', Object.keys(state.weights).length], ['Longest streak', a.streak.longest],
       ['Quests done', T.dailyDone], ['Quick logs', T.quick], ['Rank', a.rank.rank]
     ].map((x) => '<div class="tile"><div class="v">' + esc(x[1]) + '</div><div class="k">' + x[0] + '</div></div>').join('');
-    return largeTitle('Stats', '', '<button class="btn small ghost" data-tab="history">History ›</button>') + statusWindow() +
+    const cp = C.checkpoint(state, a.today);
+    return largeTitle('Stats', '', '<div class="row"><button class="btn small ghost" data-tab="quests">Quests ›</button><button class="btn small ghost" data-tab="history">History ›</button></div>') + statusWindow() + (cp.due ? checkpointPanel() : '') + weighPanel() +
       panel('BODYWEIGHT', weightChart()) + skillPanel + recentClears() + parts + heatPanel + weeksPanel + attributes() +
       panel('LIFETIME', '<div class="tiles">' + tiles + '</div>');
   }
@@ -1273,7 +1151,7 @@
       row('Rest timer sound', seg('set', 'sound', soundOn() ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], 'Rest timer sound')) +
       '<button class="btn small tinted" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
       '<h3 class="sheet-sub">App</h3>' +
-      '<div class="row"><span class="sub">Version 16</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
+      '<div class="row"><span class="sub">Version 17</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
       '<h3 class="sheet-sub">Backup</h3>' +
       '<div class="row"><button class="btn small" data-action="show-backup">Show backup</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
       '<div id="backupBox"></div>' +
@@ -1285,12 +1163,12 @@
   function backupJson() { return JSON.stringify(state, null, 1); }
 
   /* ================= events ================= */
-  const VIEWS = { home: viewHome, plan: viewPlan, food: viewFood, log: viewLog, quests: viewQuests, stats: viewStats, history: viewHistory };
+  const VIEWS = { quest: viewQuest, food: viewFood, log: viewLog, quests: viewQuests, stats: viewStats, history: viewHistory };
 
   document.addEventListener('click', (e) => {
     if (e.target === sheetEl) { closeSheet(); render(); return; }
     const tabBtn = e.target.closest('[data-tab]');
-    if (tabBtn) { if (!sheetEl.hidden) closeSheet(); setTab(tabBtn.dataset.tab); return; }
+    if (tabBtn) { if (!sheetEl.hidden) closeSheet(); setTab(tabBtn.dataset.tab, tabBtn.dataset.anchor); return; }
     const stepBtn = e.target.closest('[data-step]');
     if (stepBtn) { if (Date.now() - lastPointerStep > 500) doStep(stepBtn.dataset.id, Number(stepBtn.dataset.step)); return; }
     const el = e.target.closest('[data-action]');
