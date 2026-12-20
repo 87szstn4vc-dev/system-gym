@@ -1,7 +1,7 @@
-/* The System — offline cache. Bump VERSION when files change. */
-const VERSION = 'system-gym-v13';
+/* The System — offline cache. Bump VERSION and the ?v= on the file URLs (here and in index.html) when files change. */
+const VERSION = 'system-gym-v14';
 const FILES = [
-  './', 'index.html', 'styles.css', 'core.js', 'pics.js', 'app.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css?v=14', 'core.js?v=14', 'pics.js?v=14', 'app.js?v=14', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
 
@@ -17,20 +17,26 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Stale-while-revalidate: answer from cache instantly, refresh in the background.
-// Everything is same-origin and precached at install.
+// Pages: network first (so a new version shows on the next open), cache when offline.
+// Files: cache first, refreshed in the background. Their URLs carry ?v=, so a new version means new URLs.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.mode === 'navigate') {
+    e.respondWith(caches.open(VERSION).then((cache) =>
+      fetch(req, { cache: 'no-store' })
+        .then((res) => { if (res && res.ok) cache.put('index.html', res.clone()); return res; })
+        .catch(() => cache.match('index.html'))));
+    return;
+  }
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
-      const key = req.mode === 'navigate' ? 'index.html' : req;
-      const cached = await cache.match(key, { ignoreSearch: req.mode === 'navigate' });
-      const network = fetch(req, req.mode === 'navigate' ? undefined : { cache: 'no-cache' })
+      const cached = await cache.match(req);
+      const network = fetch(req, { cache: 'no-cache' })
         .then((res) => {
-          if (res && res.ok) cache.put(key, res.clone());
+          if (res && res.ok) cache.put(req, res.clone());
           return res;
         })
         .catch(() => cached);

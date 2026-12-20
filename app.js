@@ -1247,6 +1247,8 @@
       '<p class="sub">Used for your calorie target. Your weight comes from the daily weigh-in.</p>' +
       row('Rest timer sound', seg('set', 'sound', soundOn() ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], 'Rest timer sound')) +
       '<button class="btn small tinted" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
+      '<h3 class="sheet-sub">App</h3>' +
+      '<div class="row"><span class="sub">Version 14</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
       '<h3 class="sheet-sub">Backup</h3>' +
       '<div class="row"><button class="btn small" data-action="show-backup">Show backup</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
       '<div id="backupBox"></div>' +
@@ -1539,6 +1541,15 @@
       }
       case 'del-cancel': ui.confirmDel = null; render(); break;
       case 'open-settings': openSettings(); break;
+      case 'update-app': {
+        // Throw away the offline copy and load the newest version. Your data (localStorage) is kept.
+        toast('Updating…');
+        const regs = 'serviceWorker' in navigator ? navigator.serviceWorker.getRegistrations() : Promise.resolve([]);
+        Promise.all([regs.then((rs) => Promise.all(rs.map((r) => r.unregister()))),
+          window.caches ? caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))) : null])
+          .catch(() => {}).then(() => location.replace(location.pathname + '?u=' + Date.now()));
+        break;
+      }
       case 'show-backup':
         $('#backupBox').innerHTML = '<textarea class="input" id="backupTxt" readonly aria-label="Backup JSON">' + esc(backupJson()) + '</textarea>';
         break;

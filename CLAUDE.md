@@ -12,7 +12,7 @@ Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statical
   Holds the plan data too: `PLAN` (gym/home days: a 4-day Upper/Lower split, ua/la/ub/lb), `PLAN_WEEK` (Mon Upper A, Tue Lower A, Wed walk, Thu Upper B, Fri Lower B, Sat walk, Sun rest), `PHASES`, `RECIPES`/`BLOCKS` (recipes with ingredients + steps), `WEEK_MENU` (Mon→Sun recipe ids per slot), `NUTR` (kcal/protein per 100 g·ml or per piece), `KITCHEN`, `SWAPS`.
   Recipe kcal/protein are computed from `NUTR` at load; every ingredient with a quantity needs a `NUTR` entry (a test checks it). Keep each menu day within ~100 kcal of the weekly average and ≥190 g protein. Keep the ids of existing recipes stable (they are stored in `food[date].done`).
 - `app.js` – UI: rendering, event delegation, localStorage. Depends on `core.js`.
-- `sw.js` – offline cache (stale-while-revalidate, everything precached at install). **Bump `VERSION` whenever any cached file changes.**
+- `sw.js` – offline cache: pages network-first, files cache-first with background refresh, everything precached at install. **Whenever any cached file changes, bump `VERSION` in sw.js and the `?v=` on the file URLs in sw.js and index.html (and the version shown in Settings, app.js).** iPhone home-screen apps hold on to old caches; versioned URLs are what make updates land. Settings → Update app clears the cache by hand.
 - Fonts: the system font stack (San Francisco on iPhone). No font files and no external requests, so the app works fully offline.
 - `manifest.webmanifest`, `icons/` (192, 512, 180 apple-touch).
 - `tests/core.test.js` – Node tests for core.js.
