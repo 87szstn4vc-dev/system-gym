@@ -18,7 +18,7 @@
 
   const XP = {
     quickPart: 25, sessionBase: 40, perSet: 8, volumeCap: 150, volumeDiv: 100,
-    cardioCap: 60, perPR: 25, dailyQuest: 15, dailyAll: 25, weeklyQuest: 60, weeklyAll: 100
+    cardioCap: 60, perPR: 25, dailyQuest: 15, dailyAll: 25, weeklyQuest: 60, weeklyAll: 100, hunter: 50
   };
 
   const RANKS = [
@@ -225,11 +225,12 @@
       quests: DEFAULT_QUESTS.map((q) => ({ id: q.id, label: q.label })), customExercises: [],
       // generic defaults: the user's own stats are entered in the app and stay on the device
       profile: { height: 175, age: 30, sex: 'male', done: false },
-      plan: { mode: 'gym', phase: 'cut', start: null, kcalAdjust: 0, adjustedAt: null }
+      plan: { mode: 'gym', phase: 'cut', start: null, kcalAdjust: 0, adjustedAt: null },
+      hunter: { on: false, start: null }
     };
   }
   function emptyState() {
-    return { version: 1, sessions: {}, qlog: {}, food: {}, weights: {}, settings: defaultSettings() };
+    return { version: 1, sessions: {}, qlog: {}, food: {}, weights: {}, hunter: {}, settings: defaultSettings() };
   }
   const str = (x, max) => String(x == null ? '' : x).trim().slice(0, max || 80);
 
@@ -305,6 +306,16 @@
     if (isValidKey(pl.adjustedAt)) s.settings.plan.adjustedAt = pl.adjustedAt;
     const adj = Math.round(Number(pl.kcalAdjust) || 0);
     s.settings.plan.kcalAdjust = Math.max(-1500, Math.min(1500, adj));
+    const hs = rs.hunter || {};
+    s.settings.hunter = { on: !!hs.on, start: isValidKey(hs.start) ? hs.start : null };
+    if (raw.hunter && typeof raw.hunter === 'object') {
+      for (const k of Object.keys(raw.hunter)) {
+        const h = raw.hunter[k];
+        if (!isValidKey(k) || !h || typeof h !== 'object') continue;
+        const o = cleanHunter(h);
+        if (o.push || o.sit || o.squat || o.km) s.hunter[k] = o;
+      }
+    }
     if (raw.weights && typeof raw.weights === 'object') {
       for (const k of Object.keys(raw.weights)) {
         const kg = num(raw.weights[k]);
@@ -492,7 +503,7 @@
     // daily quests (manual + automatic)
     let xpDaily = 0;
     const daily = {};
-    const qDates = new Set(Object.keys(state.qlog || {}).concat(Object.keys(state.food || {}), Object.keys(state.weights || {}), Object.keys(days)));
+    const qDates = new Set(Object.keys(state.qlog || {}).concat(Object.keys(state.food || {}), Object.keys(state.weights || {}), Object.keys(state.hunter || {}), Object.keys(days)));
     for (const k of qDates) {
       const st = dailyStatus(state, k, days);
       daily[k] = st;
@@ -976,11 +987,13 @@
     const maint = round50(bmr(s.profile, kg) * ACTIVITY);
     const ph = PHASES[s.plan.phase] ? s.plan.phase : 'cut';
     const base = ph === 'gain' ? maint * 1.13 : maint + (ph === 'cut' ? -400 : -100);
-    const kcal = round50(base + (s.plan.kcalAdjust || 0));
+    const run = hunterKcal(state, today, kg);
+    const kcal = round50(base + (s.plan.kcalAdjust || 0) + run);
     const protein = round5(2.2 * kg);
     const fat = round5((kcal * 0.27) / 9);
     const carbs = Math.max(0, round5((kcal - protein * 4 - fat * 9) / 4));
-    return { kg, maint, kcal, protein, fat, carbs, phase: ph, blocks: PHASES[ph].blocks, lo: kcal - 150, hi: kcal + 150 };
+    const blocks = Math.min(BLOCKS.length, PHASES[ph].blocks + Math.round(run / 300));
+    return { kg, maint, kcal, protein, fat, carbs, phase: ph, blocks, run, lo: kcal - 150, hi: kcal + 150 };
   }
   /** Weekday index Mon = 0 … Sun = 6. */
   function weekdayIndex(date) {
@@ -992,8 +1005,9 @@
     return WEEK_MENU[((i % 7) + 7) % 7].map(foodItem);
   }
   /** Meals of the plan for a phase on a date or weekday (4 meals + add-on blocks). Default: Monday. */
-  function planMeals(phase, day) {
-    return dayMenu(day == null ? 0 : day).concat(BLOCKS.slice(0, (PHASES[phase] || PHASES.cut).blocks));
+  function planMeals(phase, day, blocks) {
+    const n = blocks == null ? (PHASES[phase] || PHASES.cut).blocks : blocks;
+    return dayMenu(day == null ? 0 : day).concat(BLOCKS.slice(0, n));
   }
   function foodItem(id) {
     return RECIPES.concat(BLOCKS).find((m) => m.id === id) || null;
@@ -1077,11 +1091,11 @@
   }
 
   /** Aggregated shopping list for the weekly menu (Mon → Sun) in a phase, grouped by aisle. */
-  function shoppingList(phase) {
+  function shoppingList(phase, blocks) {
     const map = {};
     const spices = new Set();
     for (let d = 0; d < 7; d++) {
-      for (const m of planMeals(phase, d)) {
+      for (const m of planMeals(phase, d, blocks)) {
         for (const it of m.ing) {
           if (!it.aisle) continue;
           if (it.qty == null) { it.name.split(/,\s*/).forEach((w) => spices.add(w.replace(/\s*\(optional\)/, '').toLowerCase())); continue; }
@@ -1107,7 +1121,69 @@
     })).filter((g) => g.items.length);
   }
 
-  /** Daily quests for a date: 4 automatic ones from the plan + the editable manual ones. */
+  /* ---------- Hunter's Daily Quest (inspired by the daily quest in Solo Leveling) ----------
+   * The story's quest is 100 push-ups, 100 sit-ups, 100 squats and a 10 km run every day.
+   * Here it ramps up over 10 weeks to that full quest, with Sunday off for recovery.
+   */
+  const HUNTER_LEVELS = [
+    { reps: 20, km: 2 }, { reps: 30, km: 3 }, { reps: 40, km: 4 }, { reps: 50, km: 5 }, { reps: 60, km: 5 },
+    { reps: 70, km: 6 }, { reps: 80, km: 7 }, { reps: 90, km: 8 }, { reps: 100, km: 9 }, { reps: 100, km: 10 }
+  ];
+  const HUNTER_FIELDS = ['push', 'sit', 'squat', 'km'];
+  function cleanHunter(h) {
+    return {
+      push: Math.min(1000, Math.max(0, Math.round(num(h && h.push)))),
+      sit: Math.min(1000, Math.max(0, Math.round(num(h && h.sit)))),
+      squat: Math.min(1000, Math.max(0, Math.round(num(h && h.squat)))),
+      km: Math.min(60, Math.max(0, round(num(h && h.km), 1)))
+    };
+  }
+  /** Today's quest target: week of the quest, reps for each exercise and km to run; rest on Sundays. */
+  function hunterTarget(state, date) {
+    const h = state.settings.hunter || {};
+    if (!h.start || date < h.start) return null;
+    const week = Math.floor(daysBetween(h.start, date) / 7) + 1;
+    const lv = HUNTER_LEVELS[Math.min(week, HUNTER_LEVELS.length) - 1];
+    const rest = planDayKey(date) === 'rest';
+    return { week, level: Math.min(week, HUNTER_LEVELS.length), full: week >= HUNTER_LEVELS.length, rest,
+      push: rest ? 0 : lv.reps, sit: rest ? 0 : lv.reps, squat: rest ? 0 : lv.reps, km: rest ? 0 : lv.km };
+  }
+  /** Progress on a date. counts = it is a quest day (or something was logged). */
+  function hunterStatus(state, date) {
+    const t = hunterTarget(state, date);
+    const done = cleanHunter((state.hunter || {})[date]);
+    const logged = !!(state.hunter && state.hunter[date]);
+    const on = !!(state.settings.hunter && state.settings.hunter.on);
+    const counts = !!t && !t.rest && (on || logged);
+    const complete = counts && HUNTER_FIELDS.every((f) => done[f] >= t[f]);
+    const pct = counts ? HUNTER_FIELDS.reduce((a, f) => a + Math.min(1, done[f] / t[f]), 0) / 4 : 0;
+    return { target: t, done, counts, complete, pct };
+  }
+  function hunterAdd(state, date, field, delta) {
+    if (!HUNTER_FIELDS.includes(field) || !isValidKey(date)) return state;
+    if (!state.hunter) state.hunter = {};
+    const o = cleanHunter(state.hunter[date]);
+    const d = Number(delta) || 0; // may be negative (undo)
+    o[field] = field === 'km' ? round(Math.max(0, o.km + d), 1) : Math.max(0, o[field] + Math.round(d));
+    const c = cleanHunter(o);
+    if (c.push || c.sit || c.squat || c.km) state.hunter[date] = c; else delete state.hunter[date];
+    return state;
+  }
+  /** Turn the quest on (week 1 starts today) or off. Logged days stay. */
+  function setHunter(state, on, date) {
+    const h = state.settings.hunter || (state.settings.hunter = { on: false, start: null });
+    h.on = !!on;
+    if (on && (!h.start || !isValidKey(h.start))) h.start = date;
+    return state;
+  }
+  /** Extra kcal the quest run burns on a date (≈ 0.9 kcal per kg per km), added back to the food target. */
+  function hunterKcal(state, date, kg) {
+    const h = state.settings.hunter;
+    const t = h && h.on ? hunterTarget(state, date) : null;
+    return t && !t.rest ? round50(t.km * kg * 0.9) : 0;
+  }
+
+  /** Daily quests for a date: 4 automatic ones from the plan (+ the Hunter quest when on) + the editable manual ones. */
   function dailyStatus(state, date, days) {
     const q = state.qlog[date];
     const manualDone = q ? q.done.length : 0;
@@ -1123,10 +1199,14 @@
       kcal: !!f.target && Math.abs(f.kcal - f.target.kcal) <= 150,
       weigh: !!(state.weights && state.weights[date])
     };
+    const hq = hunterStatus(state, date);
+    if (hq.counts) auto.hunter = hq.complete;
+    const autoTotal = Object.keys(auto).length;
     const autoDone = Object.values(auto).filter(Boolean).length;
     const doneCount = manualDone + autoDone;
-    const all = doneCount > 0 && manualDone >= manualTotal && autoDone === 4;
-    return { auto, autoDone, manualDone, manualTotal, doneCount, all, xp: doneCount * XP.dailyQuest + (all ? XP.dailyAll : 0) };
+    const all = doneCount > 0 && manualDone >= manualTotal && autoDone === autoTotal;
+    const xp = doneCount * XP.dailyQuest + (all ? XP.dailyAll : 0) + (auto.hunter ? XP.hunter : 0);
+    return { auto, autoDone, autoTotal, manualDone, manualTotal, doneCount, all, xp };
   }
 
   return {
@@ -1138,6 +1218,6 @@
     weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
     PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, RECIPES, WEEK_MENU, NUTR, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
     targetText, planDayKey, planDay, prescribe, planDraft, switchDraftMode, swapExercise, swapTarget, HOME_SWAP, bmr, weightTrend, currentWeight, dietTargets,
-    restSeconds, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
+    restSeconds, HUNTER_LEVELS, hunterTarget, hunterStatus, hunterAdd, setHunter, hunterKcal, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });

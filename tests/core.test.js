@@ -462,3 +462,43 @@ test('swap one exercise or a whole custom workout between gym and home', () => {
   assert.equal(d.exercises[0].id, 'push-up');
   assert.equal(d.exercises[1].id, 'squat');
 });
+
+test("Hunter's Daily Quest: ramp, Sunday rest, progress, XP, calories, backup", () => {
+  const s = C.emptyState();
+  const mon = '2026-12-21';
+  assert.equal(C.hunterTarget(s, mon), null); // off
+  C.setHunter(s, true, mon);
+  let t = C.hunterTarget(s, mon);
+  assert.deepEqual([t.week, t.push, t.sit, t.squat, t.km], [1, 20, 20, 20, 2]);
+  assert.equal(C.hunterTarget(s, '2026-12-27').rest, true); // Sunday off
+  t = C.hunterTarget(s, C.addDays(mon, 7 * 9));
+  assert.deepEqual([t.week, t.push, t.km, t.full], [10, 100, 10, true]); // the full quest from week 10
+  assert.equal(C.hunterTarget(s, C.addDays(mon, 7 * 30)).km, 10);
+  // progress and completion
+  let st = C.hunterStatus(s, mon);
+  assert.equal(st.counts, true);
+  assert.equal(st.complete, false);
+  C.hunterAdd(s, mon, 'push', 20); C.hunterAdd(s, mon, 'sit', 20); C.hunterAdd(s, mon, 'squat', 25); C.hunterAdd(s, mon, 'km', 1.5);
+  assert.equal(C.hunterStatus(s, mon).complete, false);
+  C.hunterAdd(s, mon, 'km', 0.5);
+  st = C.hunterStatus(s, mon);
+  assert.equal(st.complete, true);
+  const day = C.analyze(s, mon).todayQuests;
+  assert.equal(day.autoTotal, 5);
+  assert.equal(day.auto.hunter, true);
+  assert.ok(day.xp >= C.XP.hunter + C.XP.dailyQuest);
+  C.hunterAdd(s, mon, 'push', -500);
+  assert.equal(s.hunter[mon].push, 0);
+  // the run is added back to the food target
+  const kg = C.dietTargets(s, mon).kg;
+  assert.equal(C.dietTargets(s, mon).run, Math.round((2 * kg * 0.9) / 50) * 50);
+  C.setHunter(s, false, mon);
+  assert.equal(C.dietTargets(s, mon).run, 0);
+  assert.equal(C.analyze(s, mon).todayQuests.autoTotal, 5); // logged day still counts after turning it off
+  // backup round trip
+  C.setHunter(s, true, mon);
+  const back = C.normalizeState(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(back.settings.hunter, { on: true, start: mon });
+  assert.equal(back.hunter[mon].km, 2);
+  assert.equal(C.normalizeState({ settings: {} }).settings.hunter.on, false);
+});

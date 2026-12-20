@@ -311,13 +311,71 @@
     ];
     const legend = rings.map((r) => '<div class="rl"><span class="rk" style="color:' + r.color + '">' + r.label + '</span><span class="rv">' + esc(r.val) + (r.unit ? ' <small>' + r.unit + '</small>' : '') + '</span></div>').join('');
     const lv = a.level, st = a.streak;
-    const total = 4 + state.settings.quests.length;
+    const total = a.todayQuests.autoTotal + state.settings.quests.length;
     return '<section class="panel today">' +
       '<div class="today-top">' + ringSvg(rings) + '<div class="legend-col">' + legend + '</div></div>' +
       '<button class="level-row" data-tab="quests"><div class="lr-top"><span><b>Level ' + lv.level + '</b> · ' + esc(a.rank.rank === 'National' ? 'National' : a.rank.rank + '-Rank') + '</span>' +
       '<span class="muted">' + (st.current ? st.current + '-day streak' : 'No streak yet') + ' · Quests ' + a.todayQuests.doneCount + '/' + total + ' ›</span></div>' +
       '<div class="xpbar" role="progressbar" aria-label="XP to next level" aria-valuemin="0" aria-valuemax="' + lv.need + '" aria-valuenow="' + lv.into + '"><i style="width:' + (lv.pct * 100).toFixed(1) + '%"></i></div></button>' +
       (state.settings.profile.done ? goalLine() : '') + '</section>';
+  }
+
+  /* ---------- Hunter's Daily Quest ---------- */
+  const HQ_ROWS = [['push', 'Push-ups', [-10, 10, 25]], ['sit', 'Sit-ups', [-10, 10, 25]], ['squat', 'Squats', [-10, 10, 25]], ['km', 'Run', [-0.5, 0.5, 1]]];
+  function hunterStreak() {
+    let n = 0;
+    for (let d = a.today, i = 0; i < 400; i++, d = C.addDays(d, -1)) {
+      const st = C.hunterStatus(state, d);
+      if (!st.target) break;
+      if (st.target.rest) continue;
+      if (st.complete) n++;
+      else if (d !== a.today) break;
+    }
+    return n;
+  }
+  function hunterPanel() {
+    const st = C.hunterStatus(state, a.today), t = st.target;
+    if (!t || !state.settings.hunter.on) return '';
+    const y = C.addDays(a.today, -1);
+    const ys = C.hunterStatus(state, y);
+    const streak = hunterStreak();
+    let h = '<section class="panel hunter" id="hunter"><div class="hq-head"><span class="n-ico" aria-hidden="true">!</span><div class="hq-ttl"><div class="hq-k">Daily Quest</div>' +
+      '<div class="hq-t">Become stronger</div></div><span class="hq-w">Week ' + t.week + (t.full ? ' · full quest' : ' of 10') + '</span></div>';
+    if (ys.counts && !ys.complete && y >= state.settings.hunter.start) h += '<div class="hq-pen"><b>Penalty Zone.</b> Yesterday\'s quest was not cleared. The quest streak starts again today.</div>';
+    if (t.rest) {
+      h += '<p class="sub">Sunday: the System grants rest. Recover; the quest resumes tomorrow.</p>';
+    } else {
+      h += HQ_ROWS.map((r) => {
+        const f = r[0], done = st.done[f], goal = t[f], ok = done >= goal;
+        const unit = f === 'km' ? ' km' : '';
+        return '<div class="hq-row' + (ok ? ' ok' : '') + '"><div class="hq-top"><span class="hq-l">' + (ok ? '✓ ' : '') + r[1] + '</span><span class="num">' +
+          (f === 'km' ? done.toFixed(1) : done) + ' / ' + goal + unit + '</span></div>' + bar(done, goal, ok ? 'ok' : '', r[1]) +
+          '<div class="hq-btns">' + r[2].map((d) => '<button class="btn small' + (d < 0 ? ' ghost' : ' tinted') + '" data-action="hq" data-f="' + f + '" data-d="' + d + '"' +
+            (d < 0 && !done ? ' disabled' : '') + ' aria-label="' + (d < 0 ? 'Undo ' : 'Add ') + Math.abs(d) + unit + ' ' + r[1] + '">' + (d > 0 ? '+' : '−') + Math.abs(d) + (f === 'km' ? ' km' : '') + '</button>').join('') + '</div></div>';
+      }).join('');
+      h += st.complete ? '<p class="cleared">Quest cleared · +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP</p>'
+        : '<p class="sub">Split it up through the day. Run or walk-run at any pace. Stop if something hurts.</p>';
+    }
+    h += '<p class="sub hq-streak">' + (streak ? streak + '-day quest streak' : 'Clear today to start a quest streak') + '</p>';
+    return h + '</section>';
+  }
+  function hunterPlanPanel(t) {
+    const h = state.settings.hunter;
+    const cur = h.on && h.start ? C.hunterTarget(state, a.today) : null;
+    const rows = C.HUNTER_LEVELS.map((lv, i) => '<tr' + (cur && cur.level === i + 1 ? ' class="cur"' : '') + '><td>Week ' + (i + 1) + (i === 9 ? '+' : '') + '</td><td>' + lv.reps + '</td><td>' + lv.km + ' km</td></tr>').join('');
+    return panel('HUNTER\'S DAILY QUEST',
+      '<p class="sub mt0">Inspired by the daily quest in <i>Solo Leveling</i>: 100 push-ups, 100 sit-ups, 100 squats and a 10 km run, every day. ' +
+      'Starting that cold is a fast way to get hurt, so the System ramps you up over 10 weeks. It runs on top of your Upper / Lower plan.</p>' +
+      seg('hunter', 'on', h.on ? 'on' : 'off', [['on', 'Quest on'], ['off', 'Off']], 'Hunter\'s Daily Quest') +
+      '<table class="hq-table"><thead><tr><th></th><th>Push-ups, sit-ups, squats</th><th>Run</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<ul class="rules">' +
+      '<li><b>Every day except Sunday.</b> Sunday is rest; it never breaks your streak.</li>' +
+      '<li><b>Split it up.</b> Sets of 10–25 through the day count. Knee push-ups count while you build up.</li>' +
+      '<li><b>Run at an easy pace.</b> Walk breaks are fine. Cycling counts at 3 km per 1 km run.</li>' +
+      '<li><b>Miss a day</b> and you land in the Penalty Zone: the streak resets. No extra punishment reps.</li>' +
+      '<li><b>Pain is a stop sign.</b> Sore is normal; sharp or joint pain means drop back a week.</li>' +
+      '<li><b>Food follows.</b> The run is added to your calorie target' + (t.run ? ' (today +' + t.run + ' kcal)' : '') + ', with add-on snacks in your meals.</li></ul>' +
+      '<p class="sub">Why a ramp: fitness writers call the full routine too much for beginners and warn about overuse injuries from daily running with no rest (Comicbook, Healthline, Marathon Handbook). Not medical advice.</p>', 'hq-plan', '', 'hunter-plan');
   }
 
   function penaltyPanel() {
@@ -356,7 +414,7 @@
   function fuelPanel(full) {
     const t = targets();
     const f = C.foodTotals(state, a.today);
-    const meals = C.planMeals(t.phase, a.today);
+    const meals = C.planMeals(t.phase, a.today, t.blocks);
     const items = meals.map((m) => {
       const on = f.done.includes(m.id);
       return '<button class="quest" data-action="food" data-id="' + m.id + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
@@ -370,7 +428,7 @@
       bar(f.kcal, t.kcal, f.kcal > t.hi ? 'over' : inRange ? 'ok' : '', 'Calories eaten') + '</div>' +
       '<div class="fuel-row"><div class="row between"><span class="fl">Protein</span><span class="num">' + f.p + ' g <span class="muted">/ ' + t.protein + ' g</span></span></div>' +
       bar(f.p, t.protein, f.p >= t.protein ? 'ok' : '', 'Protein eaten') + '</div>' +
-      '<p class="sub">Target ' + fmtK(t.lo) + '–' + fmtK(t.hi) + ' kcal · fat ' + t.fat + ' g · carbs ' + t.carbs + ' g</p>' : '<p class="sub mt0">Tap a meal when you have eaten it.</p>') +
+      '<p class="sub">Target ' + fmtK(t.lo) + '–' + fmtK(t.hi) + ' kcal · fat ' + t.fat + ' g · carbs ' + t.carbs + ' g' + (t.run ? ' · includes +' + t.run + ' kcal for the quest run' : '') + '</p>' : '<p class="sub mt0">Tap a meal when you have eaten it.</p>') +
       items + extras +
       '<div class="row" style="margin-top:10px"><button class="btn tinted" data-action="open-food">+ Other food</button>' +
       (full ? '' : '<button class="btn ghost" data-tab="food">Recipes</button>') + '</div>';
@@ -495,7 +553,7 @@
     const cp = C.checkpoint(state, a.today);
     const d = C.parseKey(a.today).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     return largeTitle('Today', esc(d)) + (state.settings.profile.done ? '' : setupPanel()) + todayCard() + (a.streak.lost ? penaltyPanel() : '') +
-      (cp.due ? checkpointPanel() : '') + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday();
+      (cp.due ? checkpointPanel() : '') + hunterPanel() + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday();
   }
 
   /* ================= PLAN ================= */
@@ -543,7 +601,7 @@
       '<li><b>Protein every day.</b> Keep it at target on rest days too; carbs and fat are what you adjust.</li>' +
       '<li><b>Checkpoint every 4 weeks.</b> Retake your progress photo and redo the mirror check.</li></ul>' +
       '<p class="sub">Targets follow the ISSN protein position stand (Jäger et al. 2017), Helms et al. 2014 and Iraki et al. 2019; training volume and frequency follow Schoenfeld et al. 2016–2017. Estimates, not medical advice.</p>');
-    return largeTitle('Plan', esc(C.PHASES[t.phase].label) + ' · ' + (s.plan.mode === 'gym' ? 'Gym' : 'Home')) + goal + training + rules;
+    return largeTitle('Plan', esc(C.PHASES[t.phase].label) + ' · ' + (s.plan.mode === 'gym' ? 'Gym' : 'Home')) + goal + training + hunterPlanPanel(t) + rules;
   }
 
   /* ================= FOOD ================= */
@@ -564,7 +622,7 @@
     const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const todayIdx = C.weekdayIndex(a.today);
     const sel = ui.menuDay == null ? todayIdx : ui.menuDay;
-    const meals = C.planMeals(t.phase, sel);
+    const meals = C.planMeals(t.phase, sel, t.blocks);
     const dayK = meals.reduce((n, m) => n + m.kcal, 0), dayP = meals.reduce((n, m) => n + m.p, 0);
     const chips = '<div class="days" role="group" aria-label="Day of the week">' + DAYS.map((d, i) =>
       '<button class="day-chip' + (i === todayIdx ? ' today' : '') + '" data-action="menu-day" data-day="' + i + '" aria-pressed="' + (i === sel) + '">' + d + '</button>').join('') + '</div>';
@@ -576,7 +634,7 @@
       '<h4 class="aisle">The week at a glance</h4>' + glance +
       '<p class="sub">Nutrition is estimated from standard food tables. Weigh food with a kitchen scale for the first weeks.</p>');
     const shop = loadShop();
-    const groups = C.shoppingList(t.phase);
+    const groups = C.shoppingList(t.phase, t.blocks);
     const total = groups.reduce((n, g) => n + g.items.length, 0);
     const shopBody = '<p class="sub mt0">Everything for the week\'s menu, Monday to Sunday. ' + shop.done.length + ' / ' + total + ' in the basket. The list resets every Monday.</p>' +
       groups.map((g) => '<h4 class="aisle">' + esc(g.aisle) + '</h4>' + g.items.map((i) => {
@@ -945,12 +1003,13 @@
         autoQuest(st.auto.protein, 'Eat ' + tg.protein + ' g protein', f.p + ' / ' + tg.protein + ' g') +
         autoQuest(st.auto.kcal, 'Calories ' + fmtK(tg.lo) + '–' + fmtK(tg.hi), fmtK(f.kcal) + ' kcal') +
         autoQuest(st.auto.weigh, 'Weigh in', st.auto.weigh ? state.weights[t] + ' kg' : 'Home tab') +
+        ('hunter' in st.auto ? autoQuest(st.auto.hunter, 'Hunter\'s Daily Quest', st.auto.hunter ? 'Cleared · +' + C.XP.hunter + ' bonus' : Math.round(C.hunterStatus(state, t).pct * 100) + '%') : '') +
         quests.map((q) => {
           const on = done.includes(q.id);
           return '<button class="quest" data-action="quest" data-id="' + esc(q.id) + '" aria-pressed="' + on + '"><span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
             '<span class="ql">' + esc(q.label) + '</span><span class="qx">+' + C.XP.dailyQuest + '</span></button>';
         }).join('');
-      const total = 4 + quests.length;
+      const total = st.autoTotal + quests.length;
       daily += '<div class="row between bonus"><span class="sub">Clear all ' + total + ' for +' + C.XP.dailyAll + ' XP</span><span class="num">' + st.doneCount + ' / ' + total + '</span></div>' +
         '<p class="countdown">RESETS IN <b id="countdown">' + fmtDur(msToMidnight()) + '</b></p>';
     }
@@ -1197,6 +1256,21 @@
         break;
       }
       case 'su': ui.su[el.dataset.k] = el.dataset.v; render(); break;
+      case 'hunter': {
+        const on = el.dataset.v === 'on';
+        mutate(() => C.setHunter(state, on, t));
+        toast(on ? 'Daily Quest accepted · week ' + C.hunterTarget(state, t).week : 'Daily Quest off');
+        break;
+      }
+      case 'hq': {
+        const f = el.dataset.f, d = Number(el.dataset.d);
+        const was = C.hunterStatus(state, t).complete;
+        mutate(() => C.hunterAdd(state, t, f, d));
+        const now = C.hunterStatus(state, t).complete;
+        if (now && !was) toast('Daily Quest cleared · +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP');
+        const b = $('[data-action="hq"][data-f="' + f + '"][data-d="' + d + '"]'); if (b) b.focus({ preventScroll: true });
+        break;
+      }
       case 'set':
         if (el.dataset.k === 'sex') state.settings.profile.sex = el.dataset.v === 'female' ? 'female' : 'male';
         if (el.dataset.k === 'sound') { localStorage.setItem(SOUND_KEY, el.dataset.v); if (el.dataset.v === 'on') { ensureAudio(); beep(); } }

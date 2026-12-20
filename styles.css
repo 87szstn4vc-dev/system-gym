@@ -546,3 +546,24 @@ body.has-rest .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 240px); }
 .ex-card .swap { margin-top: 4px; font-size: 13px; color: var(--r3); }
 /* keep the gym / home switch in reach while scrolling a workout */
 .mode-bar { position: sticky; top: calc(var(--safe-t) + 53px); z-index: 12; margin: -4px -4px 14px; padding: 6px 4px; background: rgba(0, 0, 0, 0.78); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); }
+
+/* Hunter's Daily Quest: a System notification card */
+.hunter { box-shadow: inset 0 0 0 1.5px var(--r3); }
+.hq-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.hq-head .n-ico { flex: none; border-color: var(--r3); color: var(--r3); }
+.hq-ttl { flex: 1; min-width: 0; }
+.hq-k { font: 600 13px var(--body); color: var(--r3); }
+.hq-t { font: 700 20px var(--head); }
+.hq-w { font: 600 13px var(--body); color: var(--muted); white-space: nowrap; }
+.hq-pen { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 69, 58, 0.14); color: #ff9f9a; font-size: 14px; }
+.hq-pen b { color: var(--danger); }
+.hq-row { padding: 8px 0 10px; border-bottom: 0.5px solid var(--line); }
+.hq-top { display: flex; justify-content: space-between; gap: 8px; }
+.hq-l { font-weight: 600; }
+.hq-row.ok .hq-l { color: var(--ok); }
+.hq-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.hq-streak { margin-bottom: 0; }
+.hq-table { width: 100%; margin: 12px 0; border-collapse: collapse; font-size: 14px; }
+.hq-table th { text-align: left; font: 500 12px var(--body); color: var(--muted); padding: 4px 6px; }
+.hq-table td { padding: 6px; border-top: 0.5px solid var(--line); font-variant-numeric: tabular-nums; }
+.hq-table tr.cur td { color: var(--r3); font-weight: 700; }
