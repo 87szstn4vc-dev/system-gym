@@ -1,7 +1,7 @@
 /* The System — offline cache. Bump VERSION and the ?v= on the file URLs (here and in index.html) when files change. */
-const VERSION = 'system-gym-v17';
+const VERSION = 'system-gym-v18';
 const FILES = [
-  './', 'index.html', 'styles.css?v=17', 'core.js?v=17', 'pics.js?v=17', 'app.js?v=17', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css?v=18', 'core.js?v=18', 'pics.js?v=18', 'app.js?v=18', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
 

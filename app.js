@@ -21,7 +21,12 @@
   const DAY_ABBR = { ua: 'UA', la: 'LA', walk: 'Walk', ub: 'UB', lb: 'LB', x: 'Opt', rest: 'Rest' };
 
   let state = loadState();
-  // The Daily Quest is the main programme: switch it on once for everyone (it can still be turned off on the Plan tab).
+  // The Daily Quest is the main programme: switch it on once for everyone (it can still be turned off in Quest info).
+  // You asked for your week to start on Sunday 20 Dec 2026: day 1 of week 1 (once).
+  if (!localStorage.getItem('system.gym.week-2026-12-20')) {
+    C.startWeek(state, '2026-12-20');
+    try { localStorage.setItem('system.gym.week-2026-12-20', '1'); localStorage.setItem(C.STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
   // Switched to the One-Punch routine with jump rope as the cardio (once).
   if (!localStorage.getItem('system.gym.opm')) {
     C.setHunterCardio(state, 'rope');
@@ -351,7 +356,7 @@
     const amt = (km) => (c.unit === 'km' ? C.fmtNum(C.kmToCardio(c.id, km)) + ' km' : Math.round(km * c.per) + ' min');
     const rows = C.HUNTER_LEVELS.map((lv, i) => '<tr' + (cur && cur.level === i + 1 ? ' class="cur"' : '') + '><td>Week ' + (i + 1) + (i === 9 ? '+' : '') + '</td><td>' + lv.reps + '</td><td>' + amt(lv.km) + '</td></tr>').join('');
     return '<details class="panel q-info"><summary>Quest info</summary>' +
-      '<p class="sub">Saitama\'s routine from <i>One-Punch Man</i> (100 push-ups, sit-ups, squats + 10 km), ramped from 15 to 100 reps over 10 weeks. Sunday is rest.</p>' +
+      '<p class="sub">Saitama\'s routine from <i>One-Punch Man</i> (100 push-ups, sit-ups, squats + 10 km), ramped from 15 to 100 reps over 10 weeks. Day 7 of each week is rest.</p>' +
       '<div class="hq-l">Cardio</div>' + cardioChips() +
       '<p class="sub hq-note">' + IMPACT[c.impact] + (c.id === 'rope' ? ' · use a mat or wood floor, go in rounds' : '') + '. Sore shins? Pick bike or swim for a day.</p>' +
       '<table class="hq-table"><thead><tr><th></th><th>Reps</th><th>' + esc(c.label) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
@@ -388,7 +393,10 @@
     const week = C.PLAN_WEEK.map((k, i) => {
       const d = C.PLAN[s.plan.mode][k];
       const cls = C.TRAIN_KEYS.includes(k) ? 'pw tr' : 'pw';
-      return '<div class="' + cls + '"><b>' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] + '</b>' + esc(d ? d.name : C.REST_DAYS[k].name.split(' ')[0]) + '</div>';
+      // label each plan day with the weekday it falls on (the week can start on any day)
+      const base = s.plan.weekStart || C.weekStart(a.today);
+      const wd = C.parseKey(C.addDays(base, i)).toLocaleDateString('en', { weekday: 'short' });
+      return '<div class="' + cls + (C.planIndex(a.today, state) === i ? ' now' : '') + '"><b>' + wd + '</b>' + esc(d ? d.name : C.REST_DAYS[k].name.split(' ')[0]) + '</div>';
     }).join('');
     const days = C.TRAIN_KEYS.map((k) => {
       const d = C.PLAN[s.plan.mode][k];
@@ -403,7 +411,7 @@
   function trainRules() {
     return panel('TRAINING RULES',
       '<ul class="rules">' +
-      '<li><b>Add weight or reps.</b> When every set hits the top of its range, the Log suggests the next step (+2.5 kg, or +1 kg on light dumbbells).</li>' +
+      '<li><b>Add weight or reps.</b> When every set hits the top of its range, the workout suggests the next step (+2.5 kg, or +1 kg on light dumbbells).</li>' +
       '<li><b>Train close to failure.</b> End most sets with 1–2 reps left; the last set can go all the way.</li>' +
       '<li><b>Rest.</b> 2–3 min between sets of the big lifts, 60–90 s on small exercises.</li>' +
       '<li><b>Protein every day.</b> Keep it at target on rest days too; carbs and fat are what you adjust.</li>' +
@@ -460,7 +468,7 @@
       bar(f.kcal, t.kcal, f.kcal > t.hi ? 'over' : inRange ? 'ok' : '', 'Calories eaten') + '</div>' +
       '<div class="fuel-row"><div class="row between"><span class="fl">Protein</span><span class="num">' + f.p + ' g <span class="muted">/ ' + t.protein + ' g</span></span></div>' +
       bar(f.p, t.protein, f.p >= t.protein ? 'ok' : '', 'Protein eaten') + '</div>' +
-      '<p class="sub">Target ' + fmtK(t.lo) + '–' + fmtK(t.hi) + ' kcal · fat ' + t.fat + ' g · carbs ' + t.carbs + ' g' + (t.run ? ' · includes +' + t.run + ' kcal for the quest run' : '') + '</p>' : '<p class="sub mt0">Tap a meal when you have eaten it.</p>') +
+      '<p class="sub">Target ' + fmtK(t.lo) + '–' + fmtK(t.hi) + ' kcal · fat ' + t.fat + ' g · carbs ' + t.carbs + ' g' + (t.run ? ' · includes +' + t.run + ' kcal for the quest cardio' : '') + '</p>' : '<p class="sub mt0">Tap a meal when you have eaten it.</p>') +
       items + extras +
       '<div class="row" style="margin-top:10px"><button class="btn tinted" data-action="open-food">+ Other food</button>' +
       (full ? '' : '<button class="btn ghost" data-tab="food">Recipes</button>') + '</div>';
@@ -935,7 +943,7 @@
         autoQuest(st.auto.mission, 'Mission: ' + esc(pd.name), st.auto.mission ? 'Cleared' : pd.training ? 'Train' : 'Log rest or train') +
         autoQuest(st.auto.protein, 'Eat ' + tg.protein + ' g protein', f.p + ' / ' + tg.protein + ' g') +
         autoQuest(st.auto.kcal, 'Calories ' + fmtK(tg.lo) + '–' + fmtK(tg.hi), fmtK(f.kcal) + ' kcal') +
-        autoQuest(st.auto.weigh, 'Weigh in', st.auto.weigh ? state.weights[t] + ' kg' : 'Home tab') +
+        autoQuest(st.auto.weigh, 'Weigh in', st.auto.weigh ? state.weights[t] + ' kg' : 'Stats tab') +
         ('hunter' in st.auto ? autoQuest(st.auto.hunter, 'Daily Quest · One-Punch routine', st.auto.hunter ? 'Cleared · +' + C.XP.hunter + ' bonus' : Math.round(C.hunterStatus(state, t).pct * 100) + '%') : '') +
         quests.map((q) => {
           const on = done.includes(q.id);
@@ -964,7 +972,7 @@
   function weightChart() {
     const from = C.addDays(a.today, -89);
     const pts = C.weightTrend(state, a.today).entries.filter((e) => e.date >= from);
-    if (pts.length < 2) return '<p class="empty">Log your weight on the Home tab for a few days to see the trend.</p>';
+    if (pts.length < 2) return '<p class="empty">Log your weight above for a few days to see the trend.</p>';
     const W = 320, H = 170, pl = 34, pr = 10, pt = 14, pb = 24;
     const t0 = C.parseKey(pts[0].date).getTime(), t1 = C.parseKey(pts[pts.length - 1].date).getTime();
     const span = Math.max(1, t1 - t0);
@@ -1149,9 +1157,9 @@
       row('Sex', seg('set', 'sex', p.sex, [['male', 'Male'], ['female', 'Female']], 'Sex')) +
       '<p class="sub">Used for your calorie target. Your weight comes from the daily weigh-in.</p>' +
       row('Rest timer sound', seg('set', 'sound', soundOn() ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], 'Rest timer sound')) +
-      '<button class="btn small tinted" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
+      '<button class="btn small tinted" data-action="restart-plan">Start my week today (week 1, day 1)</button>' +
       '<h3 class="sheet-sub">App</h3>' +
-      '<div class="row"><span class="sub">Version 17</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
+      '<div class="row"><span class="sub">Version 18</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
       '<h3 class="sheet-sub">Backup</h3>' +
       '<div class="row"><button class="btn small" data-action="show-backup">Show backup</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
       '<div id="backupBox"></div>' +
@@ -1184,7 +1192,7 @@
           s.profile = { height: C.round(u.h, 1), age: Math.round(u.age), sex: u.sex === 'female' ? 'female' : 'male', done: true };
           s.plan.mode = u.mode === 'home' ? 'home' : 'gym';
           s.plan.phase = C.PHASES[u.phase] ? u.phase : 'cut';
-          s.plan.start = t;
+          C.startWeek(state, t);
           C.setWeight(state, t, u.kg);
         });
         toast('The plan begins. Week 1.');
@@ -1324,7 +1332,7 @@
         mutate(() => { state.settings.plan.kcalAdjust = 0; state.settings.plan.adjustedAt = null; });
         break;
       case 'restart-plan':
-        state.settings.plan.start = t; save(); closeSheet(); render(); toast('Week 1 starts today');
+        C.startWeek(state, t); save(); closeSheet(); render(); toast('Week 1 starts today');
         break;
       case 'menu-day': ui.menuDay = Number(el.dataset.day); render(); { const b = $('[data-action="menu-day"][data-day="' + el.dataset.day + '"]'); if (b) b.focus({ preventScroll: true }); } break;
       case 'recipe': ui.recipe[el.dataset.id] = !ui.recipe[el.dataset.id]; render(); { const b = $('[data-action="recipe"][data-id="' + el.dataset.id + '"]'); if (b) b.focus({ preventScroll: true }); } break;

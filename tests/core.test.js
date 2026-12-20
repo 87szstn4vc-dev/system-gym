@@ -523,3 +523,21 @@ test('Hunter quest: activities other than running count as run km', () => {
   assert.equal(C.normalizeState(JSON.parse(JSON.stringify(s))).settings.hunter.cardio, 'swim');
   assert.equal(C.normalizeState({ settings: { hunter: { cardio: '<x>' } } }).settings.hunter.cardio, 'rope');
 });
+
+test('Week can start on any day: day 1 = the chosen date, day 7 = rest', () => {
+  const s = C.emptyState();
+  assert.equal(C.planDayKey('2026-12-20', s), 'rest'); // calendar week: Sunday is rest
+  C.setHunter(s, true, '2026-12-14');
+  C.startWeek(s, '2026-12-20'); // a Sunday
+  assert.equal(C.planIndex('2026-12-20', s), 0);
+  assert.equal(C.planDayKey('2026-12-20', s), 'ua');
+  assert.equal(C.planDayKey('2026-12-26', s), 'rest'); // day 7 is the Saturday
+  assert.equal(C.planDayKey('2026-12-27', s), 'ua'); // next week starts Sunday again
+  assert.equal(C.planDay(s, '2026-12-21').key, 'la');
+  const t = C.hunterTarget(s, '2026-12-20');
+  assert.deepEqual([t.week, t.rest, t.push], [1, false, 15]); // quest day, week 1
+  assert.equal(C.hunterTarget(s, '2026-12-26').rest, true);
+  assert.equal(C.hunterTarget(s, '2026-12-27').week, 2);
+  assert.equal(s.settings.plan.start, '2026-12-20');
+  assert.equal(C.normalizeState(JSON.parse(JSON.stringify(s))).settings.plan.weekStart, '2026-12-20');
+});

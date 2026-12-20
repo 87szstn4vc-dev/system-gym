@@ -303,6 +303,7 @@
     if (pl.mode === 'gym' || pl.mode === 'home') s.settings.plan.mode = pl.mode;
     if (PHASES[pl.phase]) s.settings.plan.phase = pl.phase;
     if (isValidKey(pl.start)) s.settings.plan.start = pl.start;
+    if (isValidKey(pl.weekStart)) s.settings.plan.weekStart = pl.weekStart;
     if (isValidKey(pl.adjustedAt)) s.settings.plan.adjustedAt = pl.adjustedAt;
     const adj = Math.round(Number(pl.kcalAdjust) || 0);
     s.settings.plan.kcalAdjust = Math.max(-1500, Math.min(1500, adj));
@@ -695,12 +696,29 @@
     if (!t || t.lo === 'max') return 90;
     return t.lo <= 8 ? 150 : t.lo <= 12 ? 90 : 60;
   }
-  function planDayKey(date) {
-    return PLAN_WEEK[(parseKey(date).getDay() + 6) % 7];
+  /**
+   * Day of the plan week (0–6). Without a chosen start it follows the calendar (Mon = 0). With
+   * settings.plan.weekStart the week starts on that date's weekday, so day 7 (rest) can fall on any weekday.
+   */
+  function planIndex(date, state) {
+    const ws = state && state.settings && state.settings.plan && state.settings.plan.weekStart;
+    if (ws && isValidKey(ws)) return ((daysBetween(ws, date) % 7) + 7) % 7;
+    return (parseKey(date).getDay() + 6) % 7;
+  }
+  function planDayKey(date, state) {
+    return PLAN_WEEK[planIndex(date, state)];
+  }
+  /** Make a date day 1 of the week: the training plan, its 4-week checkpoints and the Daily Quest start there. */
+  function startWeek(state, date) {
+    state.settings.plan.start = date;
+    state.settings.plan.weekStart = date;
+    const h = state.settings.hunter || (state.settings.hunter = { on: true, start: null, cardio: 'rope' });
+    h.start = date;
+    return state;
   }
   /** What the plan says for a date: training day or recovery. */
   function planDay(state, date) {
-    const key = planDayKey(date);
+    const key = planDayKey(date, state);
     const mode = state.settings.plan.mode;
     const day = PLAN[mode][key];
     if (day) return { key, mode, training: true, name: day.name, focus: day.focus, ex: day.ex };
@@ -1147,7 +1165,7 @@
     if (!h.start || date < h.start) return null;
     const week = Math.floor(daysBetween(h.start, date) / 7) + 1;
     const lv = HUNTER_LEVELS[Math.min(week, HUNTER_LEVELS.length) - 1];
-    const rest = planDayKey(date) === 'rest';
+    const rest = planDayKey(date, state) === 'rest';
     return { week, level: Math.min(week, HUNTER_LEVELS.length), full: week >= HUNTER_LEVELS.length, rest,
       push: rest ? 0 : lv.reps, sit: rest ? 0 : lv.reps, squat: rest ? 0 : lv.reps, km: rest ? 0 : lv.km };
   }
@@ -1220,7 +1238,7 @@
     const d = days[date];
     const training = !!d && d.parts.size > 0;
     const active = training || (!!d && d.rest);
-    const key = planDayKey(date);
+    const key = planDayKey(date, state);
     const f = foodTotals(state, date);
     const auto = {
       mission: TRAIN_KEYS.includes(key) ? training : active,
@@ -1246,7 +1264,7 @@
     toggleQuick, toggleDailyQuest, sessionFromDraft, sortedSessions, lastPerformance,
     weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
     PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, RECIPES, WEEK_MENU, NUTR, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
-    targetText, planDayKey, planDay, prescribe, planDraft, switchDraftMode, swapExercise, swapTarget, HOME_SWAP, bmr, weightTrend, currentWeight, dietTargets,
+    targetText, planDayKey, planIndex, startWeek, planDay, prescribe, planDraft, switchDraftMode, swapExercise, swapTarget, HOME_SWAP, bmr, weightTrend, currentWeight, dietTargets,
     restSeconds, HUNTER_LEVELS, HUNTER_CARDIO, hunterCardio, cardioToKm, kmToCardio, setHunterCardio, hunterTarget, hunterStatus, hunterAdd, setHunter, hunterKcal, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });
