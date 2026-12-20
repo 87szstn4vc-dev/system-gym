@@ -544,3 +544,5 @@ body.has-rest .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 240px); }
 .seg.wide { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
 .seg.wide button { min-height: 40px; }
 .ex-card .swap { margin-top: 4px; font-size: 13px; color: var(--r3); }
+/* keep the gym / home switch in reach while scrolling a workout */
+.mode-bar { position: sticky; top: calc(var(--safe-t) + 53px); z-index: 12; margin: -4px -4px 14px; padding: 6px 4px; background: rgba(0, 0, 0, 0.78); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); }

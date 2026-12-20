@@ -444,3 +444,21 @@ test('home version: the same workout slot by slot, without equipment', () => {
   assert.equal(d.exercises[1].id, 'bb-row');
   assert.equal(d.exercises[1].swapFor, undefined);
 });
+
+test('swap one exercise or a whole custom workout between gym and home', () => {
+  const s = C.emptyState();
+  const bench = { k: 'a', id: 'bench', name: 'Barbell Bench Press', part: 'chest', sets: [{ kg: '60', reps: '8' }, { kg: '60', reps: '8' }, { kg: '60', reps: '8' }] };
+  assert.equal(C.swapTarget(bench), 'home');
+  const home = C.swapExercise(s, bench, 'home', '2026-12-21');
+  assert.equal(home.id, 'push-up');
+  assert.equal(home.sets.length, 3);
+  assert.equal(home.swapFor, 'Barbell Bench Press');
+  assert.equal(C.swapTarget(home), 'gym');
+  assert.equal(C.swapExercise(s, home, 'gym', '2026-12-21').id, 'bench');
+  assert.equal(C.swapTarget({ id: 'run', part: 'cardio' }), null);
+  // a workout built by hand (no plan day) switches too, ticked exercises stay
+  const draft = { date: '2026-12-21', name: '', exercises: [bench, { k: 'b', id: 'squat', name: 'Back Squat', part: 'legs', sets: [{ kg: '80', reps: '6', done: true }] }] };
+  const d = C.switchDraftMode(s, draft, 'home');
+  assert.equal(d.exercises[0].id, 'push-up');
+  assert.equal(d.exercises[1].id, 'squat');
+});

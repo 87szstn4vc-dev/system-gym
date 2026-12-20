@@ -24,7 +24,7 @@ Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statical
 ## UI rules
 - Apple-style: iOS dark colours, large titles, rounded cards, sentence-case headings. No typing for everyday use: numbers use `stepper()` (tap or hold − / +, see `stepDef`), choices use `seg()`, sets are ticked with ✓ and only ticked sets are saved.
 - Rest timer: ticking a set starts it (`C.restSeconds`: ≤ 8 reps 150 s, ≤ 12 reps 90 s, higher 60 s, max-rep 90 s, cardio none). Stored as `draft.rest = {end, total}` so it survives closing the app; beeps (Web Audio, unlocked by the tap; sound setting in `system.gym.sound`), vibrates where supported, and holds a screen wake lock while running.
-- Gym / Home: `PLAN.home` is built from `PLAN.gym` slot by slot via `HOME_SWAP` (no equipment: bodyweight, chair, table, door frame, backpack, water bottles; same sets, own rep ranges). The switch sits on the Workout and Plan tabs; `switchDraftMode` swaps a workout in progress by slot and keeps exercises that already have ticked sets.
+- Gym / Home: `PLAN.home` is built from `PLAN.gym` slot by slot via `HOME_SWAP` (no equipment: bodyweight, chair, table, door frame, backpack, water bottles; same sets, own rep ranges). The switch sits on the Plan tab and, pinned while scrolling, on the Workout tab; `switchDraftMode` swaps a whole workout (plan exercises by slot, others by their `HOME_SWAP` pair) and keeps exercises that already have ticked sets. Each unticked card also has a ⇄ button (`swapExercise`) to switch just that exercise.
 - Tab bar: Today, Plan, Food, Workout, Stats. Quests (from the level row on Today) and History (from Stats) are sub-views.
 
 ## Tabs

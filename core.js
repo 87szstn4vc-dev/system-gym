@@ -729,25 +729,52 @@
     if (!day) return null;
     return {
       date, name: day.name, planDay: key, mode,
-      exercises: day.ex.map((t, slot) => {
-        const p = prescribe(state, t, mode, date);
-        const ex = { k: uid('k'), id: p.def.id, name: p.def.name, part: p.def.part, sets: p.sets, target: { sets: t.sets, lo: t.lo, hi: t.hi, side: t.side }, hint: p.hint, slot };
-        if (t.swapFor) { const g = findExercise(state, t.swapFor); if (g) ex.swapFor = g.name; }
-        if (p.def.bw) ex.bw = true;
-        return ex;
-      })
+      exercises: day.ex.map((t, slot) => makeEx(state, t, mode, date, slot))
     };
+  }
+  /** A draft exercise for a plan target, pre-filled from your history. */
+  function makeEx(state, t, mode, date, slot) {
+    const p = prescribe(state, t, mode, date);
+    const ex = { k: uid('k'), id: p.def.id, name: p.def.name, part: p.def.part, sets: p.sets, target: { sets: t.sets, lo: t.lo, hi: t.hi, side: t.side }, hint: p.hint };
+    if (slot != null) ex.slot = slot;
+    if (t.swapFor) { const g = findExercise(state, t.swapFor); if (g) ex.swapFor = g.name; }
+    if (p.def.bw) ex.bw = true;
+    return ex;
+  }
+  /** Home exercise → the gym target it stands in for (first plan slot that uses it). */
+  const GYM_OF = {};
+  for (const k of TRAIN_KEYS) PLAN.home[k].ex.forEach((h, i) => { if (!GYM_OF[h.id]) GYM_OF[h.id] = PLAN.gym[k].ex[i]; });
+  /** Which version an exercise can switch to: 'home', 'gym' or null. */
+  function swapTarget(ex) {
+    return HOME_SWAP[ex.id] ? 'home' : GYM_OF[ex.id] ? 'gym' : null;
+  }
+  /** One exercise switched to its gym or home version (same number of sets); unchanged if it has none. */
+  function swapExercise(state, ex, mode, date) {
+    let t = null;
+    if (mode === 'home' && HOME_SWAP[ex.id]) {
+      const h = HOME_SWAP[ex.id];
+      t = Object.assign(T(h[0], ex.sets.length, h[1], h[2], h[3]), { swapFor: ex.id });
+    } else if (mode === 'gym' && GYM_OF[ex.id]) {
+      const g = GYM_OF[ex.id];
+      t = T(g.id, ex.sets.length, g.lo, g.hi, g.side);
+    }
+    return t ? makeEx(state, t, mode, date, ex.slot) : ex;
   }
 
   /**
-   * Switch a plan draft between gym and home: every plan exercise that has no ticked set yet is
-   * replaced by the same slot of the other version. Ticked exercises and ones you added yourself stay.
+   * Switch a whole draft between gym and home: every exercise with no ticked set yet becomes the
+   * other version (plan exercises by slot, others by their swap pair). Ticked exercises stay.
    */
   function switchDraftMode(state, draft, mode) {
-    if (!draft || !PLAN[mode] || !PLAN[mode][draft.planDay]) return draft;
-    const fresh = planDraft(Object.assign({}, state, { settings: Object.assign({}, state.settings, { plan: Object.assign({}, state.settings.plan, { mode }) }) }), draft.date, draft.planDay);
-    const exercises = draft.exercises.map((ex) =>
-      ex.slot != null && fresh.exercises[ex.slot] && !ex.sets.some((x) => x.done) ? fresh.exercises[ex.slot] : ex);
+    if (!draft || !PLAN[mode]) return draft;
+    const plan = PLAN[mode][draft.planDay];
+    const st = Object.assign({}, state, { settings: Object.assign({}, state.settings, { plan: Object.assign({}, state.settings.plan, { mode }) }) });
+    const fresh = plan ? planDraft(st, draft.date, draft.planDay) : null;
+    const exercises = draft.exercises.map((ex) => {
+      if (ex.sets.some((x) => x.done)) return ex;
+      if (fresh && ex.slot != null && fresh.exercises[ex.slot]) return fresh.exercises[ex.slot];
+      return swapExercise(state, ex, mode, draft.date);
+    });
     return Object.assign({}, draft, { mode, exercises });
   }
 
@@ -1110,7 +1137,7 @@
     toggleQuick, toggleDailyQuest, sessionFromDraft, sortedSessions, lastPerformance,
     weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
     PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, RECIPES, WEEK_MENU, NUTR, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
-    targetText, planDayKey, planDay, prescribe, planDraft, switchDraftMode, HOME_SWAP, bmr, weightTrend, currentWeight, dietTargets,
+    targetText, planDayKey, planDay, prescribe, planDraft, switchDraftMode, swapExercise, swapTarget, HOME_SWAP, bmr, weightTrend, currentWeight, dietTargets,
     restSeconds, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });

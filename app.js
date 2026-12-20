@@ -620,6 +620,7 @@
       '<div class="last">' + lastText(ex) + '</div>' + rows +
       '<div class="row ex-foot"><button class="btn small ghost" data-action="add-set" data-k="' + k + '">+ Set</button>' +
       (ex.sets.length > 1 ? '<button class="btn small ghost" data-action="remove-set" data-k="' + k + '" data-i="' + (ex.sets.length - 1) + '">− Set</button>' : '') +
+      (C.swapTarget(ex) && !nDone ? '<button class="btn small tinted" data-action="ex-swap" data-k="' + k + '">⇄ ' + (C.swapTarget(ex) === 'home' ? 'Home' : 'Gym') + '</button>' : '') +
       '<button class="btn small ghost" data-action="remove-ex" data-k="' + k + '">Remove</button></div></section>';
   }
   /* ---------- rest timer (state lives in draft.rest = { end, total } so it survives closing the app) ---------- */
@@ -735,7 +736,7 @@
   function modeSeg(cur) {
     const m = cur || state.settings.plan.mode;
     return '<div class="mode-bar"><div class="seg wide" role="group" aria-label="Gym or home version">' +
-      [['gym', 'Gym'], ['home', 'Home · no equipment']].map((o) => '<button data-action="mode" data-mode="' + o[0] + '" aria-pressed="' + (m === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>';
+      [['gym', 'Gym'], ['home', 'Home']].map((o) => '<button data-action="mode" data-mode="' + o[0] + '" aria-pressed="' + (m === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>';
   }
   function viewLog() {
     const t = today();
@@ -757,7 +758,7 @@
     const total = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0);
     const nDone = draft.exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0);
     const sub = nDone + ' of ' + total + ' sets done' + (draft.date !== t ? ' · ' + esc(fmtDate(draft.date)) : '') + ' · hold + or − to go faster';
-    return largeTitle(draft.name || 'Workout', sub) + (draft.planDay ? modeSeg(draft.mode || state.settings.plan.mode) : '') + '<div id="exList">' + draft.exercises.map(exCard).join('') + '</div>' +
+    return largeTitle(draft.name || 'Workout', sub) + modeSeg(draft.mode || state.settings.plan.mode) + '<div id="exList">' + draft.exercises.map(exCard).join('') + '</div>' +
       '<button class="btn block tinted" data-action="open-picker">+ Add exercise</button>' +
       '<button class="btn block ghost" data-action="discard-draft" style="margin-top:8px">Discard workout</button>' +
       '<div class="sticky-bar" id="logBar">' + barHtml() + '</div>';
@@ -1288,7 +1289,7 @@
         break;
       case 'mode': {
         const m = el.dataset.mode === 'home' ? 'home' : 'gym';
-        const switching = draft.exercises.length && draft.planDay && draft.mode !== m;
+        const switching = draft.exercises.length && (draft.mode || state.settings.plan.mode) !== m || (draft.exercises.length && !draft.mode);
         if (switching) { draft = C.switchDraftMode(state, draft, m); saveDraft(); }
         mutate(() => { state.settings.plan.mode = m; });
         const kept = switching && draft.exercises.some((ex) => ex.sets.some((x) => x.done));
@@ -1376,6 +1377,19 @@
           const t2 = $('#restTime'); if (t2) t2.textContent = fmtClock(restLeft());
         }
         break;
+      case 'ex-swap': {
+        const i = draft.exercises.findIndex((x) => x.k === el.dataset.k);
+        if (i < 0) return;
+        const old = draft.exercises[i];
+        const to = C.swapTarget(old);
+        const nx = C.swapExercise(state, old, to, draft.date);
+        draft.exercises[i] = nx;
+        saveDraft(); render();
+        const card = $('[data-card="' + CSS.escape(nx.k) + '"]');
+        if (card) card.scrollIntoView({ block: 'nearest' });
+        toast((to === 'home' ? 'Home: ' : 'Gym: ') + nx.name);
+        break;
+      }
       case 'rest-skip': stopRest(); updateBar(); break;
       case 'modal-next': nextModal(); break;
       case 'quest': {
