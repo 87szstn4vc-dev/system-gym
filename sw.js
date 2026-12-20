@@ -1,12 +1,12 @@
 /* The System — offline cache. Bump VERSION when files change. */
-const VERSION = 'system-gym-v12';
+const VERSION = 'system-gym-v13';
 const FILES = [
   './', 'index.html', 'styles.css', 'core.js', 'pics.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
     caches.open(VERSION).then(async (cache) => {
       const key = req.mode === 'navigate' ? 'index.html' : req;
       const cached = await cache.match(key, { ignoreSearch: req.mode === 'navigate' });
-      const network = fetch(req)
+      const network = fetch(req, req.mode === 'navigate' ? undefined : { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) cache.put(key, res.clone());
           return res;

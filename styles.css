@@ -574,3 +574,4 @@ body.has-rest .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 240px); }
 .hq-chip { flex: none; min-height: 34px; padding: 0 13px; border: 0; border-radius: 17px; background: rgba(118, 118, 128, 0.24); color: var(--text); font: 600 13px var(--body); }
 .hq-chip[aria-pressed='true'] { background: var(--accent); color: #000; }
 .hq-note { margin: 8px 0 0; font-size: 13px; }
+.hq-pick { margin: 12px 0; }

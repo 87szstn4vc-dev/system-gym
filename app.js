@@ -343,7 +343,8 @@
       '<div class="hq-t">Become stronger</div></div><span class="hq-w">Week ' + t.week + (t.full ? ' · full quest' : ' of 10') + '</span></div>';
     if (ys.counts && !ys.complete && y >= state.settings.hunter.start) h += '<div class="hq-pen"><b>Penalty Zone.</b> Yesterday\'s quest was not cleared. The quest streak starts again today.</div>';
     if (t.rest) {
-      h += '<p class="sub">Sunday: the System grants rest. Recover; the quest resumes tomorrow.</p>';
+      h += '<p class="sub">Sunday: the System grants rest. Recover; the quest resumes tomorrow.</p>' +
+        '<div class="hq-row"><div class="hq-top"><span class="hq-l">Can\'t run? Pick tomorrow\'s cardio</span></div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>';
     } else {
       h += HQ_ROWS.map((r) => {
         if (r[0] === 'km') return cardioRow(st, t);
@@ -361,11 +362,20 @@
     return h + '</section>';
   }
   const IMPACT = { high: 'High impact', low: 'Low impact', none: 'No impact' };
+  function cardioChips() {
+    const id = C.hunterCardio(state.settings.hunter.cardio).id;
+    return '<div class="hq-acts" role="group" aria-label="Activity for the run">' + C.HUNTER_CARDIO.map((x) =>
+      '<button class="hq-chip" data-action="hq-act" data-v="' + x.id + '" aria-pressed="' + (x.id === id) + '">' + esc(x.label) + '</button>').join('') + '</div>';
+  }
+  /** One line on what the picked activity is worth, e.g. "7 min bike = 1 run km · Low impact". */
+  function cardioWorth() {
+    const c = C.hunterCardio(state.settings.hunter.cardio);
+    return c.id === 'run' ? 'Running · High impact' : (c.unit === 'km' ? C.fmtNum(c.per) + ' km' : c.per + ' min') + ' ' + esc(c.label.toLowerCase()) + ' = 1 run km · ' + IMPACT[c.impact];
+  }
   function cardioRow(st, t) {
     const c = C.hunterCardio(state.settings.hunter.cardio), done = st.done.km, goal = t.km, ok = done >= goal;
     const left = C.kmToCardio(c.id, goal - done);
-    const chips = '<div class="hq-acts" role="group" aria-label="Activity for the run">' + C.HUNTER_CARDIO.map((x) =>
-      '<button class="hq-chip" data-action="hq-act" data-v="' + x.id + '" aria-pressed="' + (x.id === c.id) + '">' + esc(x.label) + '</button>').join('') + '</div>';
+    const chips = cardioChips();
     const amt = (d) => (c.unit === 'km' ? C.fmtNum(Math.abs(d)) + ' km' : Math.abs(d) + ' min');
     const btns = c.steps.map((d) => {
       const km = C.cardioToKm(c.id, d);
@@ -386,6 +396,7 @@
       '<p class="sub mt0">Inspired by the daily quest in <i>Solo Leveling</i>: 100 push-ups, 100 sit-ups, 100 squats and a 10 km run, every day. ' +
       'Starting that cold is a fast way to get hurt, so the System ramps you up over 10 weeks. It runs on top of your Upper / Lower plan.</p>' +
       seg('hunter', 'on', h.on ? 'on' : 'off', [['on', 'Quest on'], ['off', 'Off']], 'Hunter\'s Daily Quest') +
+      (h.on ? '<div class="hq-pick"><div class="hq-l">Can\'t run? Do the run as</div>' + cardioChips() + '<p class="sub hq-note">' + cardioWorth() + '</p></div>' : '') +
       '<table class="hq-table"><thead><tr><th></th><th>Push-ups, sit-ups, squats</th><th>Run</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '<ul class="rules">' +
       '<li><b>Every day except Sunday.</b> Sunday is rest; it never breaks your streak.</li>' +
@@ -1618,6 +1629,14 @@
   render();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    // A new version installs in the background; reload once it takes over so the update shows right away.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    });
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {}));
   }
 })();
