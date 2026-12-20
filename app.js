@@ -21,6 +21,11 @@
   const DAY_ABBR = { ua: 'UA', la: 'LA', walk: 'Walk', ub: 'UB', lb: 'LB', x: 'Opt', rest: 'Rest' };
 
   let state = loadState();
+  // The Daily Quest is the main programme: switch it on once for everyone (it can still be turned off on the Plan tab).
+  if (!localStorage.getItem('system.gym.questmain')) {
+    C.setHunter(state, true, C.dateKey(new Date()));
+    try { localStorage.setItem('system.gym.questmain', '1'); localStorage.setItem(C.STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
   let draft = loadDraft();
   let tab = TABS.includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'home';
   let a = null; // current analysis
@@ -299,6 +304,12 @@
     });
     return s + '</svg>';
   }
+  /** Third activity ring: the Daily Quest when it is on. */
+  function questRing() {
+    const st = C.hunterStatus(state, a.today);
+    if (!st.target || !state.settings.hunter.on) return null;
+    return { color: 'var(--r3)', pct: st.target.rest ? 1 : st.pct, label: 'Quest', val: st.target.rest ? 'Rest day' : st.complete ? 'Cleared' : Math.round(st.pct * 100) + '%', unit: '' };
+  }
   function todayCard() {
     const t = targets();
     const f = C.foodTotals(state, a.today);
@@ -307,7 +318,7 @@
     const rings = [
       { color: 'var(--r1)', pct: f.kcal / t.kcal, label: 'Calories', val: fmtK(f.kcal) + ' / ' + fmtK(t.kcal), unit: 'kcal' },
       { color: 'var(--r2)', pct: f.p / t.protein, label: 'Protein', val: f.p + ' / ' + t.protein, unit: 'g' },
-      { color: 'var(--r3)', pct: done ? 1 : 0, label: pd.ex.length ? 'Workout' : 'Recovery', val: done ? 'Done' : pd.ex.length ? pd.name : 'Rest', unit: '' }
+      questRing() || { color: 'var(--r3)', pct: done ? 1 : 0, label: pd.ex.length ? 'Workout' : 'Recovery', val: done ? 'Done' : pd.ex.length ? pd.name : 'Rest', unit: '' }
     ];
     const legend = rings.map((r) => '<div class="rl"><span class="rk" style="color:' + r.color + '">' + r.label + '</span><span class="rv">' + esc(r.val) + (r.unit ? ' <small>' + r.unit + '</small>' : '') + '</span></div>').join('');
     const lv = a.level, st = a.streak;
@@ -583,8 +594,8 @@
   function viewHome() {
     const cp = C.checkpoint(state, a.today);
     const d = C.parseKey(a.today).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    return largeTitle('Today', esc(d)) + (state.settings.profile.done ? '' : setupPanel()) + todayCard() + (a.streak.lost ? penaltyPanel() : '') +
-      (cp.due ? checkpointPanel() : '') + hunterPanel() + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday();
+    return largeTitle('Today', esc(d)) + (state.settings.profile.done ? '' : setupPanel()) + hunterPanel() + todayCard() + (a.streak.lost ? penaltyPanel() : '') +
+      (cp.due ? checkpointPanel() : '') + missionPanel() + fuelPanel(false) + weighPanel() + weekStrip() + trainedToday();
   }
 
   /* ================= PLAN ================= */
@@ -619,10 +630,10 @@
         d.ex.map((t2) => '<li><span class="exn">' + pic(t2.id, 'sm') + esc(exName(t2.id)) + '</span><span>' + esc(C.targetText(t2)) + '</span></li>').join('') + '</ul>' +
         '<button class="btn small block" data-action="start-plan" data-day="' + k + '">' + (ui.armStart === k ? 'Replace your current draft?' : 'Start ' + esc(d.name)) + '</button></div>';
     }).join('');
-    const training = panel('TRAINING',
+    const training = panel('EXTRA STRENGTH',
       '<div class="seg" role="group" aria-label="Where you train">' +
       ['gym', 'home'].map((m) => '<button data-action="mode" data-mode="' + m + '" aria-pressed="' + (s.plan.mode === m) + '">' + (m === 'gym' ? 'Gym' : 'Home') + '</button>').join('') + '</div>' +
-      '<p class="sub"><b>Upper / Lower, 4 days a week.</b> Every muscle is trained twice a week, with a walk or rest day after each pair. ' + esc(C.MODE_NOTE[s.plan.mode]) + '</p>' +
+      '<p class="sub"><b>Optional, on top of the Daily Quest.</b> Upper / Lower, 4 days a week. Every muscle is trained twice a week, with a walk or rest day after each pair. ' + esc(C.MODE_NOTE[s.plan.mode]) + '</p>' +
       '<div class="pweek">' + week + '</div><div class="pdays">' + days + '</div>', '', '', 'training');
     const rules = panel('RULES',
       '<ul class="rules">' +
@@ -632,7 +643,8 @@
       '<li><b>Protein every day.</b> Keep it at target on rest days too; carbs and fat are what you adjust.</li>' +
       '<li><b>Checkpoint every 4 weeks.</b> Retake your progress photo and redo the mirror check.</li></ul>' +
       '<p class="sub">Targets follow the ISSN protein position stand (Jäger et al. 2017), Helms et al. 2014 and Iraki et al. 2019; training volume and frequency follow Schoenfeld et al. 2016–2017. Estimates, not medical advice.</p>');
-    return largeTitle('Plan', esc(C.PHASES[t.phase].label) + ' · ' + (s.plan.mode === 'gym' ? 'Gym' : 'Home')) + goal + training + hunterPlanPanel(t) + rules;
+    const hq = s.hunter.on && s.hunter.start ? C.hunterTarget(state, a.today) : null;
+    return largeTitle('Plan', 'Hunter\'s Daily Quest' + (hq ? ' · week ' + hq.week : '') + ' · ' + esc(C.PHASES[t.phase].label)) + hunterPlanPanel(t) + goal + training + rules;
   }
 
   /* ================= FOOD ================= */
@@ -841,7 +853,11 @@
           '<button class="btn primary block big" data-action="start-plan" data-day="' + pd.key + '">Start ' + esc(pd.name) + '</button>', 'mission')
         : panel('RECOVERY DAY', '<h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + '</p>' +
           '<button class="btn primary block big" data-action="quick" data-part="rest">Log rest day</button>', 'mission');
-      return largeTitle('Workout', 'Weights and reps are filled in for you. Tap ✓ after each set.') + modeSeg() + first +
+      const quest = state.settings.hunter.on ? hunterPanel()
+        : panel('HUNTER\'S DAILY QUEST', '<p class="sub mt0">Push-ups, sit-ups, squats and a run every day, ramped up over 10 weeks.</p>' +
+          '<button class="btn primary block big" data-action="hunter" data-k="on" data-v="on">Accept the Daily Quest</button>', 'mission');
+      return largeTitle('Quest', 'The Daily Quest comes first. Gym or home strength is the extra.') + quest +
+        '<h2 class="sect">Extra strength</h2>' + modeSeg() + first +
         panel('OTHER WORKOUTS', others) + '<button class="btn block tinted" data-action="open-picker">+ Single exercise</button>';
     }
     const total = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0);
@@ -1248,7 +1264,7 @@
       row('Rest timer sound', seg('set', 'sound', soundOn() ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], 'Rest timer sound')) +
       '<button class="btn small tinted" data-action="restart-plan">Restart plan (week 1 starts today)</button>' +
       '<h3 class="sheet-sub">App</h3>' +
-      '<div class="row"><span class="sub">Version 14</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
+      '<div class="row"><span class="sub">Version 15</span><button class="btn small tinted" data-action="update-app">Update app</button></div>' +
       '<h3 class="sheet-sub">Backup</h3>' +
       '<div class="row"><button class="btn small" data-action="show-backup">Show backup</button><button class="btn small" data-action="copy-backup">Copy</button></div>' +
       '<div id="backupBox"></div>' +
