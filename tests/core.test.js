@@ -498,7 +498,25 @@ test("Hunter's Daily Quest: ramp, Sunday rest, progress, XP, calories, backup", 
   // backup round trip
   C.setHunter(s, true, mon);
   const back = C.normalizeState(JSON.parse(JSON.stringify(s)));
-  assert.deepEqual(back.settings.hunter, { on: true, start: mon });
+  assert.deepEqual(back.settings.hunter, { on: true, start: mon, cardio: 'run' });
   assert.equal(back.hunter[mon].km, 2);
   assert.equal(C.normalizeState({ settings: {} }).settings.hunter.on, false);
+});
+
+test('Hunter quest: activities other than running count as run km', () => {
+  assert.equal(C.cardioToKm('run', 1), 1);
+  assert.equal(C.cardioToKm('walk', 2), 1);
+  assert.equal(C.cardioToKm('bike', 70), 10);
+  assert.equal(C.cardioToKm('swim', 20), 2.5);
+  assert.equal(C.cardioToKm('rope', -2), -0.3);
+  assert.equal(C.kmToCardio('bike', 1.5), 11); // rounds minutes up
+  assert.equal(C.kmToCardio('walk', 1.5), 3);
+  assert.equal(C.kmToCardio('row', -1), 0);
+  assert.equal(C.hunterCardio('nope').id, 'run');
+  for (const c of C.HUNTER_CARDIO) assert.ok(c.per > 0 && c.steps.length === 3 && c.steps[0] < 0);
+  const s = C.emptyState();
+  C.setHunterCardio(s, 'swim');
+  assert.equal(s.settings.hunter.cardio, 'swim');
+  assert.equal(C.normalizeState(JSON.parse(JSON.stringify(s))).settings.hunter.cardio, 'swim');
+  assert.equal(C.normalizeState({ settings: { hunter: { cardio: '<x>' } } }).settings.hunter.cardio, 'run');
 });

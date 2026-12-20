@@ -567,3 +567,10 @@ body.has-rest .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 240px); }
 .hq-table th { text-align: left; font: 500 12px var(--body); color: var(--muted); padding: 4px 6px; }
 .hq-table td { padding: 6px; border-top: 0.5px solid var(--line); font-variant-numeric: tabular-nums; }
 .hq-table tr.cur td { color: var(--r3); font-weight: 700; }
+
+/* Quest cardio picker: what to do instead of running */
+.hq-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.hq-acts::-webkit-scrollbar { display: none; }
+.hq-chip { flex: none; min-height: 34px; padding: 0 13px; border: 0; border-radius: 17px; background: rgba(118, 118, 128, 0.24); color: var(--text); font: 600 13px var(--body); }
+.hq-chip[aria-pressed='true'] { background: var(--accent); color: #000; }
+.hq-note { margin: 8px 0 0; font-size: 13px; }

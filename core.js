@@ -226,7 +226,7 @@
       // generic defaults: the user's own stats are entered in the app and stay on the device
       profile: { height: 175, age: 30, sex: 'male', done: false },
       plan: { mode: 'gym', phase: 'cut', start: null, kcalAdjust: 0, adjustedAt: null },
-      hunter: { on: false, start: null }
+      hunter: { on: false, start: null, cardio: 'run' }
     };
   }
   function emptyState() {
@@ -307,7 +307,7 @@
     const adj = Math.round(Number(pl.kcalAdjust) || 0);
     s.settings.plan.kcalAdjust = Math.max(-1500, Math.min(1500, adj));
     const hs = rs.hunter || {};
-    s.settings.hunter = { on: !!hs.on, start: isValidKey(hs.start) ? hs.start : null };
+    s.settings.hunter = { on: !!hs.on, start: isValidKey(hs.start) ? hs.start : null, cardio: HUNTER_CARDIO.some((c) => c.id === hs.cardio) ? hs.cardio : 'run' };
     if (raw.hunter && typeof raw.hunter === 'object') {
       for (const k of Object.keys(raw.hunter)) {
         const h = raw.hunter[k];
@@ -1169,6 +1169,32 @@
     if (c.push || c.sit || c.squat || c.km) state.hunter[date] = c; else delete state.hunter[date];
     return state;
   }
+  /**
+   * Ways to do the quest's run when you can't run. Each one is logged as "run km": the amount that
+   * burns about the same as 1 km of easy running (~6 min at ~10 MET ≈ 60 MET-minutes).
+   * MET values from the Compendium of Physical Activities (2024): indoor bike 8.8, rowing machine 7.3,
+   * moderate swim ~8, jump rope 8.3–11.8. Elliptical has no Compendium value; ~8 MET is an estimate.
+   * per = how much of the activity counts as 1 run km; steps = button sizes in its own unit.
+   */
+  const HUNTER_CARDIO = [
+    { id: 'run', label: 'Run', unit: 'km', per: 1, steps: [-0.5, 0.5, 1], impact: 'high' },
+    { id: 'walk', label: 'Walk', unit: 'km', per: 2, steps: [-1, 1, 2], impact: 'low' },
+    { id: 'bike', label: 'Bike', unit: 'min', per: 7, steps: [-5, 10, 20], impact: 'low' },
+    { id: 'swim', label: 'Swim', unit: 'min', per: 8, steps: [-5, 10, 20], impact: 'none' },
+    { id: 'row', label: 'Row', unit: 'min', per: 8, steps: [-5, 10, 20], impact: 'low' },
+    { id: 'elliptical', label: 'Elliptical', unit: 'min', per: 8, steps: [-5, 10, 20], impact: 'low' },
+    { id: 'rope', label: 'Jump rope', unit: 'min', per: 6, steps: [-2, 5, 10], impact: 'high' }
+  ];
+  function hunterCardio(id) { return HUNTER_CARDIO.find((c) => c.id === id) || HUNTER_CARDIO[0]; }
+  /** Run-km equivalent of an amount of an activity (km for run/walk, minutes for the rest). */
+  function cardioToKm(id, amount) { return round((Number(amount) || 0) / hunterCardio(id).per, 1); }
+  /** How much of an activity is still needed for a number of run km. */
+  function kmToCardio(id, km) { const c = hunterCardio(id); const v = Math.max(0, km) * c.per; return c.unit === 'km' ? round(v, 1) : Math.ceil(v); }
+  function setHunterCardio(state, id) {
+    const h = state.settings.hunter || (state.settings.hunter = { on: false, start: null });
+    h.cardio = hunterCardio(id).id;
+    return state;
+  }
   /** Turn the quest on (week 1 starts today) or off. Logged days stay. */
   function setHunter(state, on, date) {
     const h = state.settings.hunter || (state.settings.hunter = { on: false, start: null });
@@ -1218,6 +1244,6 @@
     weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
     PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, RECIPES, WEEK_MENU, NUTR, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
     targetText, planDayKey, planDay, prescribe, planDraft, switchDraftMode, swapExercise, swapTarget, HOME_SWAP, bmr, weightTrend, currentWeight, dietTargets,
-    restSeconds, HUNTER_LEVELS, hunterTarget, hunterStatus, hunterAdd, setHunter, hunterKcal, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
+    restSeconds, HUNTER_LEVELS, HUNTER_CARDIO, hunterCardio, cardioToKm, kmToCardio, setHunterCardio, hunterTarget, hunterStatus, hunterAdd, setHunter, hunterKcal, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });

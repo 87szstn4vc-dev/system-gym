@@ -346,6 +346,7 @@
       h += '<p class="sub">Sunday: the System grants rest. Recover; the quest resumes tomorrow.</p>';
     } else {
       h += HQ_ROWS.map((r) => {
+        if (r[0] === 'km') return cardioRow(st, t);
         const f = r[0], done = st.done[f], goal = t[f], ok = done >= goal;
         const unit = f === 'km' ? ' km' : '';
         return '<div class="hq-row' + (ok ? ' ok' : '') + '"><div class="hq-top"><span class="hq-l">' + (ok ? '✓ ' : '') + r[1] + '</span><span class="num">' +
@@ -354,10 +355,28 @@
             (d < 0 && !done ? ' disabled' : '') + ' aria-label="' + (d < 0 ? 'Undo ' : 'Add ') + Math.abs(d) + unit + ' ' + r[1] + '">' + (d > 0 ? '+' : '−') + Math.abs(d) + (f === 'km' ? ' km' : '') + '</button>').join('') + '</div></div>';
       }).join('');
       h += st.complete ? '<p class="cleared">Quest cleared · +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP</p>'
-        : '<p class="sub">Split it up through the day. Run or walk-run at any pace. Stop if something hurts.</p>';
+        : '<p class="sub">Split it up through the day. Can\'t run? Pick another activity above; it counts as run km. Stop if something hurts.</p>';
     }
     h += '<p class="sub hq-streak">' + (streak ? streak + '-day quest streak' : 'Clear today to start a quest streak') + '</p>';
     return h + '</section>';
+  }
+  const IMPACT = { high: 'High impact', low: 'Low impact', none: 'No impact' };
+  function cardioRow(st, t) {
+    const c = C.hunterCardio(state.settings.hunter.cardio), done = st.done.km, goal = t.km, ok = done >= goal;
+    const left = C.kmToCardio(c.id, goal - done);
+    const chips = '<div class="hq-acts" role="group" aria-label="Activity for the run">' + C.HUNTER_CARDIO.map((x) =>
+      '<button class="hq-chip" data-action="hq-act" data-v="' + x.id + '" aria-pressed="' + (x.id === c.id) + '">' + esc(x.label) + '</button>').join('') + '</div>';
+    const amt = (d) => (c.unit === 'km' ? C.fmtNum(Math.abs(d)) + ' km' : Math.abs(d) + ' min');
+    const btns = c.steps.map((d) => {
+      const km = C.cardioToKm(c.id, d);
+      return '<button class="btn small' + (d < 0 ? ' ghost' : ' tinted') + '" data-action="hq" data-f="km" data-d="' + km + '" data-a="' + c.id + '"' +
+        (d < 0 && !done ? ' disabled' : '') + ' aria-label="' + (d < 0 ? 'Undo ' : 'Add ') + amt(d) + ' ' + esc(c.label) + '">' + (d > 0 ? '+' : '−') + amt(d) + '</button>';
+    }).join('');
+    const note = c.id === 'run' ? '' : '<p class="sub hq-note">' + (c.unit === 'km' ? C.fmtNum(c.per) + ' km' : c.per + ' min') + ' ' + esc(c.label.toLowerCase()) + ' = 1 run km · ' + IMPACT[c.impact] +
+      (ok ? '' : ' · ' + (c.unit === 'km' ? C.fmtNum(left) + ' km' : left + ' min') + ' to go') + '</p>';
+    return '<div class="hq-row' + (ok ? ' ok' : '') + '"><div class="hq-top"><span class="hq-l">' + (ok ? '✓ ' : '') + (c.id === 'run' ? 'Run' : 'Cardio') + '</span><span class="num">' +
+      done.toFixed(1) + ' / ' + goal + ' km' + (c.id === 'run' ? '' : ' run') + '</span></div>' + bar(done, goal, ok ? 'ok' : '', 'Run') + chips +
+      '<div class="hq-btns">' + btns + '</div>' + note + '</div>';
   }
   function hunterPlanPanel(t) {
     const h = state.settings.hunter;
@@ -371,7 +390,8 @@
       '<ul class="rules">' +
       '<li><b>Every day except Sunday.</b> Sunday is rest; it never breaks your streak.</li>' +
       '<li><b>Split it up.</b> Sets of 10–25 through the day count. Knee push-ups count while you build up.</li>' +
-      '<li><b>Run at an easy pace.</b> Walk breaks are fine. Cycling counts at 3 km per 1 km run.</li>' +
+      '<li><b>Run at an easy pace.</b> Walk breaks are fine.</li>' +
+      '<li><b>Can\'t run?</b> Pick another activity on the quest card. It counts as run km, matched by effort: 1 run km = 2 km walk, 7 min bike, 8 min swim, row or elliptical, or 6 min jump rope. Bike, swim, row and elliptical are kind to knees and shins.</li>' +
       '<li><b>Miss a day</b> and you land in the Penalty Zone: the streak resets. No extra punishment reps.</li>' +
       '<li><b>Pain is a stop sign.</b> Sore is normal; sharp or joint pain means drop back a week.</li>' +
       '<li><b>Food follows.</b> The run is added to your calorie target' + (t.run ? ' (today +' + t.run + ' kcal)' : '') + ', with add-on snacks in your meals.</li></ul>' +
@@ -1262,13 +1282,19 @@
         toast(on ? 'Daily Quest accepted · week ' + C.hunterTarget(state, t).week : 'Daily Quest off');
         break;
       }
+      case 'hq-act': {
+        mutate(() => C.setHunterCardio(state, el.dataset.v));
+        const b = $('[data-action="hq-act"][data-v="' + el.dataset.v + '"]'); if (b) b.focus({ preventScroll: true });
+        break;
+      }
       case 'hq': {
         const f = el.dataset.f, d = Number(el.dataset.d);
         const was = C.hunterStatus(state, t).complete;
         mutate(() => C.hunterAdd(state, t, f, d));
         const now = C.hunterStatus(state, t).complete;
         if (now && !was) toast('Daily Quest cleared · +' + (C.XP.hunter + C.XP.dailyQuest) + ' XP');
-        const b = $('[data-action="hq"][data-f="' + f + '"][data-d="' + d + '"]'); if (b) b.focus({ preventScroll: true });
+        else if (el.dataset.a && el.dataset.a !== 'run' && d > 0) toast('+' + C.fmtNum(d) + ' run km');
+        const b = $('[data-action="hq"][data-f="' + f + '"][data-d="' + el.dataset.d + '"]'); if (b) b.focus({ preventScroll: true });
         break;
       }
       case 'set':
