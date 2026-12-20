@@ -335,7 +335,6 @@ body.has-bar .toast { bottom: calc(var(--tab-h) + var(--safe-b) + 84px); }
 .pw { padding: 6px 2px; border-radius: 8px; background: var(--surface-2); text-align: center; font-size: 11px; line-height: 1.25; color: var(--muted); }
 .pw b { display: block; font: 600 11px var(--head); color: var(--dim); }
 .pw.tr { background: var(--accent); color: var(--on-accent); } .pw.tr b { color: var(--on-accent); }
-.pw.op { box-shadow: inset 0 0 0 1px var(--accent); }
 .pdays { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; }
 .pday { background: var(--surface-2); border-radius: 10px; padding: 12px; }
 .pday h3 { margin: 0; font: 600 17px var(--head); }

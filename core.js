@@ -624,8 +624,8 @@
   }
 
   /* ---------- the goal plan: training ---------- */
-  // Mon..Sun. ua/la/ub/lb = training, x = optional arms + delts, walk/rest = recovery.
-  const PLAN_WEEK = ['ua', 'la', 'walk', 'ub', 'lb', 'x', 'rest'];
+  // Mon..Sun: 4-day Upper/Lower split. ua/la/ub/lb = training (every muscle twice a week), walk/rest = recovery.
+  const PLAN_WEEK = ['ua', 'la', 'walk', 'ub', 'lb', 'walk', 'rest'];
   const TRAIN_KEYS = ['ua', 'la', 'ub', 'lb'];
   const T = (id, sets, lo, hi, side) => ({ id, sets, lo, hi: hi == null ? lo : hi, side: side || '' });
   const PLAN = {
@@ -634,14 +634,12 @@
       la: { name: 'Lower A', focus: 'Squat + core', ex: [T('squat', 4, 6, 8), T('rdl', 3, 8, 10), T('leg-press', 3, 10, 12), T('leg-curl', 3, 10, 15), T('calf-raise', 3, 12, 15), T('hanging-leg-raise', 3, 10, 15)] },
       ub: { name: 'Upper B', focus: 'Shoulders + back', ex: [T('ohp', 4, 6, 8), T('pull-up', 4, 6, 10), T('dips', 3, 8, 12), T('seated-row', 3, 10, 12), T('lateral-raise', 4, 12, 20), T('face-pull', 3, 15, 20), T('hammer-curl', 3, 10, 12), T('skull-crusher', 3, 10, 12)] },
       lb: { name: 'Lower B', focus: 'Hinge + core', ex: [T('deadlift', 3, 5), T('lunge', 3, 10, 10, 'leg'), T('leg-ext', 3, 12, 15), T('leg-curl', 3, 12, 15), T('calf-raise', 3, 15), T('cable-crunch', 3, 12, 15)] },
-      x: { name: 'Arms + delts', focus: 'Optional, only if you recover well', ex: [T('lateral-raise', 4, 15, 20), T('incline-db-curl', 3, 10, 12), T('oh-tri-ext', 3, 10, 15), T('reverse-fly', 3, 15, 20), T('push-up', 2, 'max')] }
     },
     home: {
       ua: { name: 'Upper A', focus: 'Chest + back', ex: [T('push-up', 4, 8, 20), T('table-row', 4, 8, 15), T('pike-push-up', 3, 6, 12), T('band-pull-apart', 3, 15, 20), T('lateral-raise', 3, 15, 25), T('diamond-push-up', 3, 8, 15), T('backpack-curl', 3, 10, 15)] },
       la: { name: 'Lower A', focus: 'Squat + core', ex: [T('backpack-squat', 4, 12, 20), T('sl-rdl', 3, 10, 12, 'leg'), T('reverse-lunge', 3, 10, 12, 'leg'), T('sl-glute-bridge', 3, 12, 15, 'leg'), T('sl-calf-raise', 3, 15, 20), T('lying-leg-raise', 3, 12, 15)] },
       ub: { name: 'Upper B', focus: 'Shoulders + back', ex: [T('elevated-pike', 4, 5, 10), T('pull-up', 4, 'max'), T('chair-dips', 3, 8, 15), T('table-row', 3, 8, 12), T('lateral-raise', 4, 15, 25), T('band-face-pull', 3, 15), T('backpack-hammer', 3, 10, 15), T('close-grip-push-up', 3, 'max')] },
       lb: { name: 'Lower B', focus: 'Hinge + core', ex: [T('bulgarian', 4, 8, 12, 'leg'), T('couch-hip-thrust', 3, 12, 20), T('step-up', 3, 10, 10, 'leg'), T('nordic', 3, 4, 6), T('calf-raise', 3, 20), T('dead-bug', 3, 10, 12, 'side')] },
-      x: { name: 'Arms + delts', focus: 'Optional, only if you recover well', ex: [T('lateral-raise', 4, 20), T('band-curl', 3, 15), T('band-oh-ext', 3, 15), T('yt-raise', 3, 12), T('push-up', 3, 'max')] }
     }
   };
   const REST_DAYS = {
@@ -670,13 +668,13 @@
   function planDayKey(date) {
     return PLAN_WEEK[(parseKey(date).getDay() + 6) % 7];
   }
-  /** What the plan says for a date: training day, optional day or recovery. */
+  /** What the plan says for a date: training day or recovery. */
   function planDay(state, date) {
     const key = planDayKey(date);
     const mode = state.settings.plan.mode;
     const day = PLAN[mode][key];
-    if (day) return { key, mode, training: TRAIN_KEYS.includes(key), optional: key === 'x', name: day.name, focus: day.focus, ex: day.ex };
-    return { key, mode, training: false, optional: false, recovery: true, name: REST_DAYS[key].name, focus: REST_DAYS[key].focus, ex: [] };
+    if (day) return { key, mode, training: true, name: day.name, focus: day.focus, ex: day.ex };
+    return { key, mode, training: false, recovery: true, name: REST_DAYS[key].name, focus: REST_DAYS[key].focus, ex: [] };
   }
 
   /** Sets to pre-fill for one planned exercise: last session, with +weight when the top of the range was hit. */
@@ -727,7 +725,7 @@
     recomp: { label: 'Recomp', check: 'Flat stomach, abs faint', rate: 'Hold your weight; waist down, lifts up', blocks: 1 },
     gain: { label: 'Lean gain', check: 'Abs clearly visible', rate: 'Gain 0.25–0.5% of body weight a week', blocks: 3 }
   };
-  const ACTIVITY = 1.55; // training 4–5 days a week
+  const ACTIVITY = 1.55; // training 4 days a week + walks and daily steps
   const I = (name, qty, unit, aisle, note) => ({ name, qty, unit, aisle, note: note || '' });
   /**
    * Approximate nutrition: [kcal, protein g] per 100 g / 100 ml, or per piece / slice.

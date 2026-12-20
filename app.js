@@ -345,7 +345,6 @@
         const armed = ui.armStart === pd.key;
         body += '<button class="btn primary block big" data-action="' + (cont ? 'go-log' : 'start-plan') + '" data-day="' + pd.key + '">' +
           (cont ? 'Continue workout' : armed ? 'Replace your current draft?' : 'Start workout') + '</button>';
-        if (pd.optional) body += '<button class="btn block ghost" data-action="quick" data-part="rest" style="margin-top:6px">Rest instead</button>';
       }
     } else {
       body += done ? '<p class="cleared">Recovery logged</p>'
@@ -522,10 +521,10 @@
       advice + adj);
     const week = C.PLAN_WEEK.map((k, i) => {
       const d = C.PLAN[s.plan.mode][k];
-      const cls = C.TRAIN_KEYS.includes(k) ? 'pw tr' : k === 'x' ? 'pw op' : 'pw';
+      const cls = C.TRAIN_KEYS.includes(k) ? 'pw tr' : 'pw';
       return '<div class="' + cls + '"><b>' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] + '</b>' + esc(d ? d.name : C.REST_DAYS[k].name.split(' ')[0]) + '</div>';
     }).join('');
-    const days = ['ua', 'la', 'ub', 'lb', 'x'].map((k) => {
+    const days = C.TRAIN_KEYS.map((k) => {
       const d = C.PLAN[s.plan.mode][k];
       return '<div class="pday"><h3>' + esc(d.name) + '<small>' + esc(d.focus) + '</small></h3><ul class="ex-list">' +
         d.ex.map((t2) => '<li><span class="exn">' + pic(t2.id, 'sm') + esc(exName(t2.id)) + '</span><span>' + esc(C.targetText(t2)) + '</span></li>').join('') + '</ul>' +
@@ -534,7 +533,7 @@
     const training = panel('TRAINING',
       '<div class="seg" role="group" aria-label="Where you train">' +
       ['gym', 'home'].map((m) => '<button data-action="mode" data-mode="' + m + '" aria-pressed="' + (s.plan.mode === m) + '">' + (m === 'gym' ? 'Gym' : 'Home') + '</button>').join('') + '</div>' +
-      '<p class="sub">' + esc(C.MODE_NOTE[s.plan.mode]) + '</p>' +
+      '<p class="sub"><b>Upper / Lower, 4 days a week.</b> Every muscle is trained twice a week, with a walk or rest day after each pair. ' + esc(C.MODE_NOTE[s.plan.mode]) + '</p>' +
       '<div class="pweek">' + week + '</div><div class="pdays">' + days + '</div>', '', '', 'training');
     const rules = panel('RULES',
       '<ul class="rules">' +
@@ -737,7 +736,7 @@
     const pd = C.planDay(state, t);
     if (!draft.exercises.length) {
       const mode = state.settings.plan.mode;
-      const others = ['ua', 'la', 'ub', 'lb', 'x'].filter((k) => k !== pd.key).map((k) => {
+      const others = C.TRAIN_KEYS.filter((k) => k !== pd.key).map((k) => {
         const d = C.PLAN[mode][k];
         return '<button class="pick" data-action="start-plan" data-day="' + k + '"><span><span class="t">' + esc(d.name) + '</span><br><span class="s">' + esc(d.focus) + '</span></span><span class="chev" aria-hidden="true">›</span></button>';
       }).join('');

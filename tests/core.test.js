@@ -292,6 +292,11 @@ test('plan days, prescriptions and progression', () => {
   const s = C.emptyState();
   assert.equal(C.planDayKey('2026-12-21'), 'ua');
   assert.equal(C.planDayKey('2026-12-27'), 'rest');
+  // 4-day Upper/Lower split: Mon upper, Tue lower, Wed walk, Thu upper, Fri lower, Sat walk, Sun rest
+  assert.deepEqual(C.PLAN_WEEK, ['ua', 'la', 'walk', 'ub', 'lb', 'walk', 'rest']);
+  assert.equal(C.PLAN_WEEK.filter((k) => C.TRAIN_KEYS.includes(k)).length, 4);
+  assert.equal(C.planDay(s, '2026-12-26').training, false); // Saturday: walk + recover
+  for (const mode of ['gym', 'home']) assert.deepEqual(Object.keys(C.PLAN[mode]), ['ua', 'la', 'ub', 'lb']);
   assert.equal(C.targetText({ sets: 3, lo: 10, hi: 10, side: 'leg' }), '3 × 10 / leg');
   assert.equal(C.targetText({ sets: 2, lo: 'max', hi: 'max', side: '' }), '2 × max');
   let d = C.planDraft(s, '2026-12-21', 'ua');

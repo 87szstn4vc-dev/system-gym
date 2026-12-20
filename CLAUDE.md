@@ -9,7 +9,7 @@ Plain HTML/CSS/JS. **No build step, no dependencies.** Serve the folder statical
 - `styles.css` – single dark, minimal theme. Recolor the whole app with `--accent` (and `--accent-soft`, heatmap rgba values).
 - `pics.js` – `Pics.svg(exercise)`: little stick-figure SVG pictures (80×60, no image files). Every library exercise maps to a picture in `BY_ID` (a test checks it); custom exercises are guessed from their name, then their body part. A new library exercise needs a `BY_ID` entry.
 - `core.js` – **pure logic only** (no DOM, no storage). UMD: `window.Core` in the browser, `require()` in Node.
-  Holds the plan data too: `PLAN` (gym/home days), `PLAN_WEEK`, `PHASES`, `RECIPES`/`BLOCKS` (recipes with ingredients + steps), `WEEK_MENU` (Mon→Sun recipe ids per slot), `NUTR` (kcal/protein per 100 g·ml or per piece), `KITCHEN`, `SWAPS`.
+  Holds the plan data too: `PLAN` (gym/home days: a 4-day Upper/Lower split, ua/la/ub/lb), `PLAN_WEEK` (Mon Upper A, Tue Lower A, Wed walk, Thu Upper B, Fri Lower B, Sat walk, Sun rest), `PHASES`, `RECIPES`/`BLOCKS` (recipes with ingredients + steps), `WEEK_MENU` (Mon→Sun recipe ids per slot), `NUTR` (kcal/protein per 100 g·ml or per piece), `KITCHEN`, `SWAPS`.
   Recipe kcal/protein are computed from `NUTR` at load; every ingredient with a quantity needs a `NUTR` entry (a test checks it). Keep each menu day within ~100 kcal of the weekly average and ≥190 g protein. Keep the ids of existing recipes stable (they are stored in `food[date].done`).
 - `app.js` – UI: rendering, event delegation, localStorage. Depends on `core.js`.
 - `sw.js` – offline cache (stale-while-revalidate, everything precached at install). **Bump `VERSION` whenever any cached file changes.**
