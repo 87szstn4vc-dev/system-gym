@@ -50,7 +50,7 @@
 
   const BY_ID = {
     bench: 'press-lie', 'db-bench': 'press-lie', 'close-grip': 'press-lie', 'cable-fly': 'press-lie', 'skull-crusher': 'press-lie',
-    'incline-db': 'press-incline', 'push-up': 'pushup', 'diamond-push-up': 'pushup', 'close-grip-push-up': 'pushup',
+    'incline-db': 'press-incline', 'push-up': 'pushup', 'decline-push-up': 'pushup', 'doorframe-row': 'row-inv', 'bottle-lateral-raise': 'raise-side', 'diamond-push-up': 'pushup', 'close-grip-push-up': 'pushup',
     'pike-push-up': 'pike', 'elevated-pike': 'pike', dips: 'dip', 'chair-dips': 'dip',
     deadlift: 'hinge', rdl: 'hinge', 'sl-rdl': 'sl-hinge',
     'pull-up': 'pullup', 'chin-up': 'pullup', 'lat-pulldown': 'pullup',

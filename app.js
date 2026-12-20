@@ -615,6 +615,7 @@
       '<div class="ex-head">' + (window.Pics ? window.Pics.svg(ex) : '') + '<div class="ex-title"><div class="ex-name">' + esc(ex.name) + '</div><div class="sub">' +
       (tg ? 'Target ' + esc(C.targetText(tg)) : C.PART_LABEL[ex.part]) + ' · ' + nDone + '/' + ex.sets.length + ' done</div></div>' +
       '<button class="btn small ' + (all ? 'tinted' : 'primary') + '" data-action="ex-done" data-k="' + k + '">' + (all ? 'Undo' : 'All done ✓') + '</button></div>' +
+      (ex.swapFor ? '<div class="swap">Instead of ' + esc(ex.swapFor) + '</div>' : '') +
       (ex.hint ? '<div class="hint">↑ ' + esc(ex.hint) + '</div>' : '') +
       '<div class="last">' + lastText(ex) + '</div>' + rows +
       '<div class="row ex-foot"><button class="btn small ghost" data-action="add-set" data-k="' + k + '">+ Set</button>' +
@@ -731,6 +732,11 @@
     const b = $('#logBar'); if (b) b.innerHTML = barHtml();
   }
 
+  function modeSeg(cur) {
+    const m = cur || state.settings.plan.mode;
+    return '<div class="mode-bar"><div class="seg wide" role="group" aria-label="Gym or home version">' +
+      [['gym', 'Gym'], ['home', 'Home · no equipment']].map((o) => '<button data-action="mode" data-mode="' + o[0] + '" aria-pressed="' + (m === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>';
+  }
   function viewLog() {
     const t = today();
     const pd = C.planDay(state, t);
@@ -745,13 +751,13 @@
           '<button class="btn primary block big" data-action="start-plan" data-day="' + pd.key + '">Start ' + esc(pd.name) + '</button>', 'mission')
         : panel('RECOVERY DAY', '<h3 class="m-title">' + esc(pd.name) + '</h3><p class="sub mt0">' + esc(pd.focus) + '</p>' +
           '<button class="btn primary block big" data-action="quick" data-part="rest">Log rest day</button>', 'mission');
-      return largeTitle('Workout', 'Weights and reps are filled in for you. Tap ✓ after each set.') + first +
+      return largeTitle('Workout', 'Weights and reps are filled in for you. Tap ✓ after each set.') + modeSeg() + first +
         panel('OTHER WORKOUTS', others) + '<button class="btn block tinted" data-action="open-picker">+ Single exercise</button>';
     }
     const total = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0);
     const nDone = draft.exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0);
     const sub = nDone + ' of ' + total + ' sets done' + (draft.date !== t ? ' · ' + esc(fmtDate(draft.date)) : '') + ' · hold + or − to go faster';
-    return largeTitle(draft.name || 'Workout', sub) + '<div id="exList">' + draft.exercises.map(exCard).join('') + '</div>' +
+    return largeTitle(draft.name || 'Workout', sub) + (draft.planDay ? modeSeg(draft.mode || state.settings.plan.mode) : '') + '<div id="exList">' + draft.exercises.map(exCard).join('') + '</div>' +
       '<button class="btn block tinted" data-action="open-picker">+ Add exercise</button>' +
       '<button class="btn block ghost" data-action="discard-draft" style="margin-top:8px">Discard workout</button>' +
       '<div class="sticky-bar" id="logBar">' + barHtml() + '</div>';
@@ -1280,10 +1286,15 @@
         mutate(() => { state.settings.plan.phase = el.dataset.phase; });
         toast(C.PHASES[el.dataset.phase].label + ' · ' + fmtK(targets().kcal) + ' kcal');
         break;
-      case 'mode':
-        mutate(() => { state.settings.plan.mode = el.dataset.mode; });
-        toast(el.dataset.mode === 'gym' ? 'Gym plan loaded' : 'Home plan loaded');
+      case 'mode': {
+        const m = el.dataset.mode === 'home' ? 'home' : 'gym';
+        const switching = draft.exercises.length && draft.planDay && draft.mode !== m;
+        if (switching) { draft = C.switchDraftMode(state, draft, m); saveDraft(); }
+        mutate(() => { state.settings.plan.mode = m; });
+        const kept = switching && draft.exercises.some((ex) => ex.sets.some((x) => x.done));
+        toast((m === 'gym' ? 'Gym version' : 'Home · no equipment') + (kept ? ' · ticked stay' : ''));
         break;
+      }
       case 'apply-adjust':
         mutate(() => {
           const p = state.settings.plan;

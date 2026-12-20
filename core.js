@@ -79,6 +79,8 @@
     // extra gym moves used by the plan
     L('incline-db-curl', 'Incline Dumbbell Curl', 'arms'), L('oh-tri-ext', 'Overhead Triceps Extension', 'arms'),
     // home moves used by the plan (bw = load is bodyweight + backpack/added kg)
+    L('decline-push-up', 'Decline Push-up (feet on a chair)', 'chest', true), L('doorframe-row', 'Door-frame Row', 'back', true),
+    L('bottle-lateral-raise', 'Lateral Raise (water bottles)', 'shoulders'),
     L('table-row', 'Table Row (inverted row)', 'back', true), L('pike-push-up', 'Pike Push-up', 'shoulders', true),
     L('elevated-pike', 'Pike Push-up, feet raised', 'shoulders', true), L('band-pull-apart', 'Band Pull-apart', 'shoulders'),
     L('band-face-pull', 'Band Face Pull', 'shoulders'), L('yt-raise', 'Y-T Raise (lying face down)', 'shoulders'),
@@ -635,20 +637,37 @@
       ub: { name: 'Upper B', focus: 'Shoulders + back', ex: [T('ohp', 4, 6, 8), T('pull-up', 4, 6, 10), T('dips', 3, 8, 12), T('seated-row', 3, 10, 12), T('lateral-raise', 4, 12, 20), T('face-pull', 3, 15, 20), T('hammer-curl', 3, 10, 12), T('skull-crusher', 3, 10, 12)] },
       lb: { name: 'Lower B', focus: 'Hinge + core', ex: [T('deadlift', 3, 5), T('lunge', 3, 10, 10, 'leg'), T('leg-ext', 3, 12, 15), T('leg-curl', 3, 12, 15), T('calf-raise', 3, 15), T('cable-crunch', 3, 12, 15)] },
     },
-    home: {
-      ua: { name: 'Upper A', focus: 'Chest + back', ex: [T('push-up', 4, 8, 20), T('table-row', 4, 8, 15), T('pike-push-up', 3, 6, 12), T('band-pull-apart', 3, 15, 20), T('lateral-raise', 3, 15, 25), T('diamond-push-up', 3, 8, 15), T('backpack-curl', 3, 10, 15)] },
-      la: { name: 'Lower A', focus: 'Squat + core', ex: [T('backpack-squat', 4, 12, 20), T('sl-rdl', 3, 10, 12, 'leg'), T('reverse-lunge', 3, 10, 12, 'leg'), T('sl-glute-bridge', 3, 12, 15, 'leg'), T('sl-calf-raise', 3, 15, 20), T('lying-leg-raise', 3, 12, 15)] },
-      ub: { name: 'Upper B', focus: 'Shoulders + back', ex: [T('elevated-pike', 4, 5, 10), T('pull-up', 4, 'max'), T('chair-dips', 3, 8, 15), T('table-row', 3, 8, 12), T('lateral-raise', 4, 15, 25), T('band-face-pull', 3, 15), T('backpack-hammer', 3, 10, 15), T('close-grip-push-up', 3, 'max')] },
-      lb: { name: 'Lower B', focus: 'Hinge + core', ex: [T('bulgarian', 4, 8, 12, 'leg'), T('couch-hip-thrust', 3, 12, 20), T('step-up', 3, 10, 10, 'leg'), T('nordic', 3, 4, 6), T('calf-raise', 3, 20), T('dead-bug', 3, 10, 12, 'side')] },
-    }
+    home: {} // built below from the gym plan: the same workout, slot by slot, without equipment
   };
+  /** Gym exercise → its no-equipment version: [home id, rep low, rep high, per side]. Sets stay the same as the gym slot. */
+  const HOME_SWAP = {
+    bench: ['push-up', 8, 20], 'bb-row': ['table-row', 8, 15], 'incline-db': ['decline-push-up', 8, 15], 'lat-pulldown': ['doorframe-row', 10, 15],
+    'lateral-raise': ['bottle-lateral-raise', 15, 25], pushdown: ['diamond-push-up', 8, 15], 'db-curl': ['backpack-curl', 10, 15],
+    squat: ['backpack-squat', 12, 20], rdl: ['couch-hip-thrust', 12, 20], 'leg-press': ['bulgarian', 8, 12, 'leg'], 'leg-curl': ['nordic', 4, 6],
+    'calf-raise': ['sl-calf-raise', 15, 20], 'hanging-leg-raise': ['lying-leg-raise', 12, 15],
+    ohp: ['elevated-pike', 5, 10], 'pull-up': ['table-row', 8, 15], dips: ['chair-dips', 8, 15], 'seated-row': ['doorframe-row', 10, 15],
+    'face-pull': ['yt-raise', 10, 15], 'hammer-curl': ['backpack-hammer', 10, 15], 'skull-crusher': ['close-grip-push-up', 'max', 'max'],
+    deadlift: ['sl-rdl', 8, 12, 'leg'], lunge: ['reverse-lunge', 10, 12, 'leg'], 'leg-ext': ['step-up', 10, 12, 'leg'], 'cable-crunch': ['dead-bug', 10, 12, 'side']
+  };
+  for (const k of Object.keys(PLAN.gym)) {
+    const g = PLAN.gym[k];
+    PLAN.home[k] = {
+      name: g.name, focus: g.focus,
+      ex: g.ex.map((t) => {
+        const h = HOME_SWAP[t.id];
+        // Lower B: a glute bridge instead of a second round of nordics in the same week
+        if (k === 'lb' && t.id === 'leg-curl') return Object.assign(T('sl-glute-bridge', t.sets, 12, 15, 'leg'), { swapFor: t.id });
+        return Object.assign(T(h[0], t.sets, h[1], h[2], h[3]), { swapFor: t.id });
+      })
+    };
+  }
   const REST_DAYS = {
     walk: { name: 'Walk + recover', focus: 'A 20–30 min walk or easy bike ride' },
     rest: { name: 'Rest day', focus: 'Recover. Food, steps and sleep still count.' }
   };
   const MODE_NOTE = {
     gym: 'Full gym: barbells, dumbbells, cables and machines.',
-    home: 'Bodyweight, a backpack loaded with books or water bottles, and a resistance band. A doorway pull-up bar helps a lot; without one, do rows under a sturdy table.'
+    home: 'No equipment: your body plus things at home, a chair, a sturdy table, a door frame, a backpack with books and two water bottles. Each exercise replaces the gym one in the same spot.'
   };
 
   function targetText(t) {
@@ -709,14 +728,27 @@
     const day = PLAN[mode][key];
     if (!day) return null;
     return {
-      date, name: day.name, planDay: key,
-      exercises: day.ex.map((t) => {
+      date, name: day.name, planDay: key, mode,
+      exercises: day.ex.map((t, slot) => {
         const p = prescribe(state, t, mode, date);
-        const ex = { k: uid('k'), id: p.def.id, name: p.def.name, part: p.def.part, sets: p.sets, target: { sets: t.sets, lo: t.lo, hi: t.hi, side: t.side }, hint: p.hint };
+        const ex = { k: uid('k'), id: p.def.id, name: p.def.name, part: p.def.part, sets: p.sets, target: { sets: t.sets, lo: t.lo, hi: t.hi, side: t.side }, hint: p.hint, slot };
+        if (t.swapFor) { const g = findExercise(state, t.swapFor); if (g) ex.swapFor = g.name; }
         if (p.def.bw) ex.bw = true;
         return ex;
       })
     };
+  }
+
+  /**
+   * Switch a plan draft between gym and home: every plan exercise that has no ticked set yet is
+   * replaced by the same slot of the other version. Ticked exercises and ones you added yourself stay.
+   */
+  function switchDraftMode(state, draft, mode) {
+    if (!draft || !PLAN[mode] || !PLAN[mode][draft.planDay]) return draft;
+    const fresh = planDraft(Object.assign({}, state, { settings: Object.assign({}, state.settings, { plan: Object.assign({}, state.settings.plan, { mode }) }) }), draft.date, draft.planDay);
+    const exercises = draft.exercises.map((ex) =>
+      ex.slot != null && fresh.exercises[ex.slot] && !ex.sets.some((x) => x.done) ? fresh.exercises[ex.slot] : ex);
+    return Object.assign({}, draft, { mode, exercises });
   }
 
   /* ---------- the goal plan: food ---------- */
@@ -1078,7 +1110,7 @@
     toggleQuick, toggleDailyQuest, sessionFromDraft, sortedSessions, lastPerformance,
     weeklyQuests, dailyStatus, analyze, daysSince, nextUp, finishReport, fmtNum, fmtSet,
     PLAN, PLAN_WEEK, TRAIN_KEYS, REST_DAYS, MODE_NOTE, PHASES, MEALS, RECIPES, WEEK_MENU, NUTR, BLOCKS, KITCHEN, SWAPS, ACTIVITY,
-    targetText, planDayKey, planDay, prescribe, planDraft, bmr, weightTrend, currentWeight, dietTargets,
+    targetText, planDayKey, planDay, prescribe, planDraft, switchDraftMode, HOME_SWAP, bmr, weightTrend, currentWeight, dietTargets,
     restSeconds, planMeals, dayMenu, weekdayIndex, foodItem, foodTotals, toggleFood, addFood, removeFood, setWeight, adjustAdvice, checkpoint, shoppingList
   };
 });

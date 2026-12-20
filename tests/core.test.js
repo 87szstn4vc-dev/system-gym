@@ -415,3 +415,32 @@ test('every exercise has a picture', () => {
   assert.equal(Pics.pick({ id: 'cx1', name: 'Cable lateral raise', part: 'shoulders' }), 'raise-side');
   assert.equal(Pics.pick({ id: 'cx2', name: 'Mystery move', part: 'legs' }), 'squat');
 });
+
+test('home version: the same workout slot by slot, without equipment', () => {
+  const s = C.emptyState();
+  const noKit = /band|cable|machine|barbell|dumbbell/i;
+  for (const k of C.TRAIN_KEYS) {
+    const g = C.PLAN.gym[k].ex, h = C.PLAN.home[k].ex;
+    assert.equal(h.length, g.length, k);
+    h.forEach((t, i) => {
+      assert.equal(t.sets, g[i].sets, k + ' slot ' + i);
+      assert.equal(t.swapFor, g[i].id);
+      const def = C.findExercise(s, t.id);
+      assert.ok(def, t.id + ' in library');
+      assert.ok(!noKit.test(def.name), def.name + ' needs equipment');
+    });
+  }
+  // switching a draft keeps ticked exercises, swaps the rest by slot, and back again
+  let d = C.planDraft(s, '2026-12-21', 'ua');
+  assert.equal(d.mode, 'gym');
+  d.exercises[0].sets[0].done = true;
+  d = C.switchDraftMode(s, d, 'home');
+  assert.equal(d.mode, 'home');
+  assert.equal(d.exercises[0].id, 'bench'); // ticked: stays
+  assert.equal(d.exercises[1].id, 'table-row');
+  assert.equal(d.exercises[1].swapFor, 'Barbell Row');
+  assert.equal(d.exercises[2].id, 'decline-push-up');
+  d = C.switchDraftMode(s, d, 'gym');
+  assert.equal(d.exercises[1].id, 'bb-row');
+  assert.equal(d.exercises[1].swapFor, undefined);
+});
